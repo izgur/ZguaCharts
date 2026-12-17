@@ -4,6 +4,7 @@ const path = require("path");
 const paper = require("../core/paper");
 const argsUtil = require("./args");
 const runtime = require("./runtime");
+const resilience = require('./paper_watch_resilience');
 
 const args = argsUtil.parseArgs(process.argv.slice(2));
 
@@ -174,14 +175,24 @@ async function runForCandidate(command, multi, candidate, frameCache) {
 
 function loadMultiConfig() {
   const file = args.config || DEFAULT_MULTI_CONFIG;
-  const multi = readJson(file, {});
+  const multi = args.command === 'watch' ? JSON.parse(fs.readFileSync(file, 'utf8')) : readJson(file, {});
   const candidates = Array.isArray(multi.candidates) ? multi.candidates : [];
+  if (args.command === 'watch' && !candidates.some(candidate => candidate && candidate.enabled !== false)) throw Error('Paper watch requires at least one configured enabled candidate');
   return { file, multi, candidates: candidates.filter((candidate) => candidate && candidate.enabled !== false) };
 }
 
 async function runCommand(command) {
   const loaded = loadMultiConfig();
-  const rows = await Promise.all(loaded.candidates.map((candidate) => runForCandidate(command, loaded.multi, candidate, frameCache)));
+  const rows = await Promise.all(loaded.candidates.map(async (candidate) => {
+    if (args.command !== 'watch') return runForCandidate(command, loaded.multi, candidate, frameCache);
+    try {
+      return await resilience.retryNetwork(() => runForCandidate(command, loaded.multi, candidate, frameCache), {
+        onRetry: event => process.stderr.write(JSON.stringify({type:'paper-network-retry',id:safeId(candidate.id),at:new Date().toISOString(),...event})+'\n')
+      });
+    } catch (error) {
+      return {id:safeId(candidate.id),ok:false,retryable:resilience.isTransient(error),error:error.message,code:error.code||error.cause?.code||null,attempts:error.paperRetryAttempts||1};
+    }
+  }));
   return {
     ok: rows.every((row) => row.ok),
     command,
@@ -200,13 +211,17 @@ async function runLoop() {
   const logFile = path.resolve(ROOT, args.log || "reports/paper-multi/watchdog.jsonl");
   ensureDir(path.dirname(logFile));
   let last = null;
+  let consecutiveFailures = 0;
   for (let i = 1; i <= iterations; i += 1) {
     const payload = await runCommand("tick");
+    const health = resilience.watchDecision(payload.rows, consecutiveFailures);
+    consecutiveFailures = health.consecutiveFailures;
     const event = {
       type: "multi-paper-iteration",
       iteration: i,
       timestamp: new Date().toISOString(),
       ok: payload.ok,
+      health,
       candidateCount: payload.candidateCount,
       rows: payload.rows.map((row) => ({
         id: row.id,
@@ -214,12 +229,22 @@ async function runLoop() {
         status: row.result && row.result.status,
         events: row.result && row.result.events,
         processedCandles: row.result && row.result.processedCandles,
-        warnings: row.result && row.result.warnings
+        warnings: row.result && row.result.warnings,
+        networkRetries: row.networkRetries || 0,
+        retryable: row.retryable,
+        error: row.error,
+        code: row.code,
+        attempts: row.attempts
       }))
     };
     fs.appendFileSync(logFile, JSON.stringify(event) + "\n");
+    const healthPath=path.join(ROOT,'config/local/paper-watch-health.json');
+    ensureDir(path.dirname(healthPath));
+    const temporary=healthPath+'.tmp-'+process.pid;
+    fs.writeFileSync(temporary,JSON.stringify({at:event.timestamp,pid:process.pid,paperOnly:true,...health,rows:event.rows},null,2));
+    fs.renameSync(temporary,healthPath);
     last = event;
-    if (!payload.ok) break;
+    if (!health.continueWatching) break;
     if (i < iterations) await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   return { ok: last ? last.ok : false, command: "watch", logFile: path.relative(ROOT, logFile), last };
