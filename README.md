@@ -1,10 +1,14 @@
 # ZguaCharts
 
+> **Returning or starting a new chat?** Read [START-HERE](docs/START-HERE.md). Current research versions/restrictions are in [research-state](docs/research-state.md). Older examples are not authorization to launch searches or production services.
+
 ZguaCharts is a local trading dashboard built with Flask, plain HTML/CSS/JavaScript, and TradingView Lightweight Charts. It runs on your machine, uses public/no-key data sources by default, and provides multi-chart monitoring, technical indicators, signal scoring, and simple strategy backtesting.
 
-The app is intentionally modular. Browser charting remains Flask + plain JavaScript, while automated research now runs through a reusable Node core under `/core`. The Flask UI calls the same shared engine used by the CLI, so optimization and manual chart backtests do not drift into separate logic.
+Browser charting uses Flask + plain JavaScript; reusable research logic lives in `/core`. Flask delegates strategy backtests to Node. Versioned scientific campaigns may pin engine snapshots or separately audited models: verify their registrations before assuming equivalence with a current UI backtest.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the frontend/backend/core separation rules. In short: the browser renders API payloads, while indicators, signal scoring, strategy rules, rankings, and backtest metrics stay in backend/core modules.
+
+[Strategy overview](STRATEGIES.md)  |  [Progress toward the goal](PROGRESS.md)
 
 ## What It Does
 
@@ -38,6 +42,7 @@ Node.js 20
 Python 3.11 is the safest target for the current `requirements.txt` and matches Render (`PYTHON_VERSION=3.11.9`). Python 3.13/3.14 can fail dependency resolution because this app intentionally pins pandas/numpy to the stable versions used by the Flask/yfinance backend. Node is not required for Flask to start, but Node 20 is required for `/api/backtest`, optimizer, Strategy Lab, and paper-simulation CLI scripts.
 
 ```powershell
+$env:ZGUA_LOCAL_ONLY = "1"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -66,6 +71,7 @@ The chart library is also vendored in `static/lightweight-charts.standalone.prod
 If the page does not open, run:
 
 ```powershell
+$env:ZGUA_LOCAL_ONLY = "1"
 python --version
 node --version
 python -m py_compile app.py data_source.py indicators.py signals.py strategy.py
