@@ -71,3 +71,6 @@ the saved strategy table. Missing ignored evidence is reported as unavailable;
 completed reports. It never runs a strategy, provider request or worker.
 After any documentation change, run the checker and its isolated fixtures:
 `python -m unittest tests.test_project_docs`.
+
+Latest broad source verification: [December17 record](validation-20261217.md).
+It lists incomplete checks and does not replace task-specific validation.
