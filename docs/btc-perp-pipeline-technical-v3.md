@@ -1,0 +1,5 @@
+# BTCUSDT 4h perpetual technical coordinator V3
+December17 2026. Preserve technical V2 registration and failed subsecond-wait fixture; no V2 market admission/cells occurred.
+V3 changes only PowerShell overload selection: Min(45.0,[double]waitSeconds), preserving nonzero subsecond sleeps and <=45s slices. V2 used integer overload, giving zero-length sleeps for fractional remainder. Early requests were still blocked by collector cooldown; this repair avoids a brief busy loop.
+V5 data admission, migrated258 attempts/244 windows and cooldown unchanged. Same six original identities/model/scenarios/gates/costs, same exclusive coordinator lock, no new scientific search. The V3 binding independently verifies original V1 and technical V2 sources/registrations remained unchanged and unadmitted.
+Isolated coordinator fixtures cover near/far/expired cooldown, complete/attention states and preflight failure. No network or workers launched by tests. Existing deadline/budgets/paper-only/no-Neon/reserved-data restrictions remain.

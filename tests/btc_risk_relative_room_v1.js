@@ -1,0 +1,27 @@
+const assert = require('assert');
+const { riskRoom, failures, markdown } = require('../scripts/btc_risk_relative_room_v1');
+const { enrich } = require('../scripts/btc_cost_structure_rules_v1');
+const b = { close: 100, low: 99, priorHigh20: 102 };
+assert(riskRoom(b, 20).pass);
+assert(!riskRoom({ ...b, priorHigh20: 101 }, 20).pass);
+assert(!riskRoom({ ...b, low: 100 }, 20).pass);
+assert(!riskRoom({ ...b, close: NaN }, 20).pass);
+assert(!riskRoom({ ...b, priorHigh20: 99 }, 20).pass);
+assert(riskRoom(b, 0).pass);
+assert(!riskRoom(b, 100).pass);
+const exact = riskRoom(b, 20).ratio;
+assert(riskRoom(b, 20, exact).pass);
+assert(!riskRoom(b, 20, exact + 1e-9).pass);
+// Appended future candles cannot change closed-bar structure or risk/room features.
+const bars = Array.from({ length: 100 }, (_, i) => ({ time: i * 900, open: 100 + i / 10, high: 102 + i / 10, low: 99 + i / 10, close: 101 + i / 10, volume: 1 }));
+const short = enrich(bars.slice(0, 80)), full = enrich(bars);
+assert.deepStrictEqual(short, full.slice(0, 80));
+assert.deepStrictEqual(short.map(x => riskRoom(x, 24)), full.slice(0, 80).map(x => riskRoom(x, 24)));
+const good = { absolute: { lower: 1 }, comparison: { available: true, excessInterval: { lower: 1 } } };
+const plan = { gates: { total: 100, eachPanel: 20, positiveNetPanels: 3 } };
+const cells = Array.from({ length: 4 }, () => ({ selected: { count: 25, netBps: 1 } }));
+assert.deepStrictEqual(failures(Array(100), cells, good, plan), []);
+assert(failures(Array(99), cells, good, plan).includes('insufficient_panel_samples'));
+assert(failures(Array(100), cells, { ...good, absolute: { lower: null } }, plan).includes('no_positive_double_cost_lower_bound'));
+assert(markdown({ models: [], caveats: [] }).includes('Account fees unverified'));
+console.log('Risk-relative room rules: boundary, cost, causality and sample gates passed');

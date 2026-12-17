@@ -1,0 +1,41 @@
+const assert = require('assert'), rules = require('../scripts/btc_cost_structure_rules_v1');
+const lab = require('../scripts/btc_cost_structure_flow_lab_v1');
+const bars = Array.from({ length: 40 }, (_, i) => ({ time: i * 900, open: 100, high: 102, low: 98, close: 100, volume: 10 }));
+bars[30] = { ...bars[30], open: 99, low: 97, close: 100.5 };
+const frame = rules.enrich(bars);
+assert(rules.reclaim(frame[30]));
+assert(rules.room(frame[30], 24).pass);
+assert(!rules.room({ ...frame[30], close: 101.99 }, 24).pass);
+assert(!rules.reclaim({ ...frame[30], close: 97.9 }));
+assert(!rules.reclaim({ ...frame[30], open: 101 }));
+const changed = bars.map(b => ({ ...b })); changed[39].close = 1000; changed[39].high = 1001;
+assert.deepEqual(rules.enrich(changed).slice(0, 39), frame.slice(0, 39));
+assert.deepEqual(rules.enrich(bars.slice(0, 31)), frame.slice(0, 31));
+assert.equal(frame[30].priorLow20, 98);
+assert.equal(rules.priceResponse({ takerImbalance: .6, priceMomentumBps: -2 }), 'buy-pressure-price-not-rising');
+assert.equal(rules.priceResponse({ takerImbalance: .6, priceMomentumBps: 2 }), 'buy-pressure-price-rising');
+assert.equal(rules.priceResponse({ takerImbalance: .4, priceMomentumBps: 2 }), null);
+const t = Date.parse('2026-11-03T12:00:00Z'), M = 60000;
+const history = Array.from({ length: 96 }, (_, i) => ({ decisionTime: t - (96 - i) * 15 * M, takerImbalance: i * .001 }));
+const threshold = rules.relativeThreshold(history, t);
+assert(threshold.ready); assert.equal(threshold.samples, 96); assert.equal(threshold.threshold, .085);
+assert.deepEqual(rules.relativeThreshold([...history, { decisionTime: t, takerImbalance: 999 }, { decisionTime: t + M, takerImbalance: 999 }], t), threshold);
+assert(!rules.relativeThreshold(history.slice(1), t).ready);
+assert(!rules.relativeThreshold(history, t + 49 * 3600000).ready);
+assert(threshold.latestReference < t && threshold.earliestReference >= t - 48 * 3600000);
+assert.throws(() => lab.validateHistory([{ time: Date.parse('2026-01-01T00:00:00Z') / 1000 }]), /Reserved/);
+const lower = Array.from({ length: 150 }, (_, i) => ({ time: t + i * M, type: 'minute', source: 'bybit', category: 'spot', symbol: 'BTCUSDT', minute: t + i * M,
+  quality: 'complete', partial: false, open: 100 + i * .01, close: 100 + i * .01 + .005, buyNotional: 80, sellNotional: 20, meanDepthImbalance: .2,
+  bookSamples: 30, trades: 50, meanSpreadBps: .1, firstTradeTime: t + i * M + 1000, lastTradeTime: t + i * M + 50000,
+  lastEventTime: t + i * M + 50000, lastBookEventTime: t + i * M + 59000, lastReceiveTime: t + i * M + 50001, lastBookReceiveTime: t + i * M + 59001 }));
+const input = { asOfMs: t + 150 * M, assessment: { rows: lower }, availabilityByMinuteMs: Object.fromEntries(lower.map(r => [r.minute, r.minute + 75000])) };
+const features = lab.flowFeatures(input); assert(features.length > 0); assert(features.every(f => f.decisionTime < input.asOfMs));
+assert.equal(lab.flowFeatures({ ...input, availabilityByMinuteMs: {} }).length, 0);
+const plan = { timeframes: [{ name: '15m', seconds: 900 }], flowCutTime: t + 60 * M, alpha: .05 / 12, normalization: { lookbackMs: 48 * 3600000, minimum: 96, percentile: .9 } };
+const built = lab.flowEpisodes(input, plan); assert(built.rows.length > 0);
+assert(built.rows.every(r => r.exitTime - r.entryTime === 15 * M && r.grossBps > r.bybitFeesOnlyBps && r.bybitFeesOnlyBps > r.netBps));
+assert(lab.response(plan, input, built).models.every(m => !m.eligibleForFreshProtocolReview));
+const relative = lab.relative(plan, input, built); assert.equal(relative.referenceReadyFeatureWindows, 0);
+assert(relative.models[0].parts.every(p => p.filtered.count === 0 && p.filtered.grossBps === null));
+assert.equal(lab.recommendations([{ models: [{ name: 'x', eligibleForFreshProtocolReview: false }] }]).decision, 'NO_NEW_STRATEGY_QUALIFIED');
+console.log('Three-step lab: closed-bar causality, prior structure, cost hurdle, neutral pressure labels, past-only percentiles, history guards and cost/sample accounting passed');

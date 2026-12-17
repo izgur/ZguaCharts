@@ -478,14 +478,22 @@ function requestBybitKline(symbol, interval, endTime, attempt) {
 
   return httpGetJson(BYBIT_KLINE_URL, params).then(function (response) {
     if (response.statusCode === 429 || response.statusCode >= 500) {
-      if (attempt >= 4) throw new Error("Bybit request failed after retries");
+      if (attempt >= 4) {
+        const error = new Error("Bybit request failed after retries");
+        error.statusCode = response.statusCode;
+        throw error;
+      }
       return retryDelay(response.headers, attempt).then(function () {
         return requestBybitKline(symbol, interval, endTime, attempt + 1);
       });
     }
     if (response.statusCode >= 400) throw new Error("Bybit HTTP " + response.statusCode);
     if (response.body.retCode === 10006) {
-      if (attempt >= 4) throw new Error("Bybit rate limit after retries");
+      if (attempt >= 4) {
+        const error = new Error("Bybit rate limit after retries");
+        error.bybitCode = 10006;
+        throw error;
+      }
       return retryDelay(response.headers, attempt).then(function () {
         return requestBybitKline(symbol, interval, endTime, attempt + 1);
       });
@@ -560,8 +568,9 @@ function requestBybitOpenInterest(symbol, intervalTime, startTime, endTime, curs
 }
 
 function retryDelay(headers, attempt) {
+  headers = headers || {};
   var resetMs = Number(headers["x-bapi-limit-reset-timestamp"]);
-  var wait = Number.isFinite(resetMs) ? Math.max(500, resetMs - Date.now()) : Math.min(5000, 500 * Math.pow(2, attempt));
+  var wait = Number.isFinite(resetMs) ? Math.min(60000, Math.max(500, resetMs - Date.now())) : Math.min(5000, 500 * Math.pow(2, attempt));
   logger.warn("Bybit backoff", {
     waitMs: wait,
     limit: headers["x-bapi-limit"],
@@ -599,17 +608,42 @@ function pumpHttpQueue() {
 
 function rawHttpGetJson(url) {
   return new Promise(function (resolve, reject) {
-    https.get(url, function (res) {
+    var request, settled = false;
+    var timeout = setTimeout(function () {
+      var error = new Error('Bybit HTTP request deadline exceeded');
+      error.code = 'ETIMEDOUT';
+      if (request) request.destroy(error);
+      finish(error);
+    }, 30000);
+    function finish(error, value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) reject(error); else resolve(value);
+    }
+    try { request = https.get(url, function (res) {
       var chunks = "";
-      res.on("data", function (chunk) { chunks += chunk; });
+      var bytes = 0;
+      res.on("data", function (chunk) {
+        bytes += Buffer.byteLength(chunk);
+        if (bytes > 8 * 1024 * 1024) {
+          var error = new Error('Bybit HTTP response exceeds safety limit');
+          error.code = 'RESPONSE_TOO_LARGE';
+          request.destroy(error); finish(error); return;
+        }
+        chunks += chunk;
+      });
+      res.on('error', finish);
+      res.on('aborted', function () { var error = new Error('Bybit HTTP response aborted'); error.code = 'ECONNRESET'; finish(error); });
       res.on("end", function () {
         try {
-          resolve({ statusCode: res.statusCode, headers: res.headers, body: JSON.parse(chunks) });
+          var retryableStatus = res.statusCode === 429 || res.statusCode >= 500;
+          finish(null, { statusCode: res.statusCode, headers: res.headers, body: retryableStatus ? null : JSON.parse(chunks) });
         } catch (error) {
-          reject(error);
+          finish(error);
         }
       });
-    }).on("error", reject);
+    }).on("error", finish); } catch (error) { finish(error); }
   });
 }
 

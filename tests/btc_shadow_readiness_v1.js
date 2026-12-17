@@ -1,0 +1,23 @@
+const assert = require('assert');
+const { assess } = require('../scripts/btc_shadow_readiness_v1');
+const end = Date.parse('2026-11-08T00:00:00Z'), start = end - 86400000;
+const full = { asOfMs: end, quoteTimes: Array.from({ length: 8641 }, (_, i) => start + i * 10000),
+  reconciledMinutes: Array.from({ length: 1439 }, (_, i) => ({ minute: start + i * 60000, agrees: true })) };
+assert(assess(full).readyForExecutionDataReview);
+assert(!assess(full).strategyQualified);
+const unaligned={...full,firstQuoteAt:start-10000,quoteTimes:full.quoteTimes.map(t=>t+1).filter(t=>t<=end)};
+assert(assess(unaligned).readyForExecutionDataReview);
+const short = { asOfMs: end, quoteTimes: full.quoteTimes.slice(-90), reconciledMinutes: full.reconciledMinutes.slice(-14) };
+assert(assess(short).failures.includes('less_than_24_hours_observed'));
+const crowded = { ...full, quoteTimes: Array.from({ length: 10000 }, () => start) };
+assert(assess(crowded).failures.includes('insufficient_quote_time_coverage'));
+assert(assess({ ...full, reconciledMinutes: [] }).failures.includes('insufficient_complete_comparable_minutes'));
+const wrong = structuredClone(full); wrong.reconciledMinutes[0].agrees = false;
+assert(assess(wrong).failures.includes('collector_disagreement_requires_audit'));
+const gap = { ...full, quoteTimes: full.quoteTimes.filter(t => !(t > start + 60000 && t < start + 600000)) };
+assert(assess(gap).failures.includes('quote_gap_exceeds_three_minutes'));
+assert.throws(() => assess({ ...full, quoteTimes: [end + 1] }));
+assert.throws(() => assess({ ...full, reconciledMinutes: [...full.reconciledMinutes, full.reconciledMinutes[0]] }));
+assert.throws(() => assess({ ...full, asOfMs: Date.parse('2026-11-24T00:00:00Z') }));
+assert(assess({ asOfMs: end, quoteTimes: [], reconciledMinutes: [] }).failures.length > 0);
+console.log('Shadow readiness: full/short history, time-bin coverage, publication grace, gaps, disagreements, duplicate/future data and validation lock passed');

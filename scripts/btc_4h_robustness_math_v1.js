@@ -1,0 +1,12 @@
+'use strict';
+// Completed-ledger sensitivities only. No counterfactual execution or resizing.
+const assert=require('node:assert/strict');
+function economics(trades){for(const t of trades)for(const k of ['grossPnl','feePaid','slippagePaid','netPnl'])assert(Number.isFinite(t[k]),'Invalid saved PnL');
+ const count=trades.length,sum=k=>trades.reduce((n,t)=>n+t[k],0),gross=sum('grossPnl'),fees=sum('feePaid'),slip=sum('slippagePaid'),net=sum('netPnl');assert(Math.abs(gross-fees-slip-net)<=Math.max(.1,count*.0002),'Saved accounting mismatch');return {count,grossPct:count?gross/100:null,feesOnlyPct:count?(gross-fees)/100:null,netPct:count?net/100:null};}
+function summarize(trades){const baseline=economics(trades),winners=trades.map((t,i)=>({t,i})).filter(x=>x.t.netPnl>0).sort((a,b)=>b.t.netPnl-a.t.netPnl||a.i-b.i),totalWinners=winners.reduce((n,x)=>n+x.t.netPnl,0);
+ const removedBestTrades=[1,3,5].map(n=>{const removed=winners.slice(0,n),indices=new Set(removed.map(x=>x.i));return {requested:n,removedCount:removed.length,removedWinnerSharePct:totalWinners?removed.reduce((s,x)=>s+x.t.netPnl,0)/totalWinners*100:null,retained:economics(trades.filter((t,i)=>!indices.has(i)))};});
+ const years=[...new Set(trades.map(t=>{assert(Number.isFinite(t.exitFillTime),'Missing exit time');return new Date(t.exitFillTime*1000).getUTCFullYear();}))].sort().map(year=>({year,...economics(trades.filter(t=>new Date(t.exitFillTime*1000).getUTCFullYear()===year))}));
+ const bestYear=[...years].sort((a,b)=>b.netPct-a.netPct||a.year-b.year)[0]||null;
+ return {baseline,removedBestTrades,years,bestYear,excludingBestYear:bestYear?economics(trades.filter(t=>new Date(t.exitFillTime*1000).getUTCFullYear()!==bestYear.year)):economics([]),endpointExitCount:trades.filter(t=>/End of data/i.test(t.exitReason)).length,excludingEndpointExits:economics(trades.filter(t=>!/End of data/i.test(t.exitReason))),largestWinnerNetPctInitialCapital:winners.length?winners[0].t.netPnl/100:null};}
+function timing(wallMs,cells){assert(Number.isFinite(wallMs)&&wallMs>=0);assert(cells.every(c=>Number.isFinite(c.elapsedMs)&&c.elapsedMs>=0));const engineMs=cells.reduce((n,c)=>n+c.elapsedMs,0);assert(engineMs<=wallMs+1000,'Inconsistent sequential timing');return {wallMs,recordedEngineMs:engineMs,outsideEngineTimersMs:Math.max(0,wallMs-engineMs),note:'Outside-engine time includes worker startup, verification, input parsing, statistics and reporting. It is not a measured breakdown or a guaranteed caching speedup.'};}
+module.exports={economics,summarize,timing};

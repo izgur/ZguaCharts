@@ -1,0 +1,18 @@
+const assert=require('assert'),m=require('../scripts/btc_entry_quality_metrics');
+const start=1696204800,rows=Array.from({length:30},(_,i)=>({time:start+i*300,open:100+i,high:102+i,low:99+i})),map=new Map(rows.map(r=>[r.time,r]));
+const e=m.episode(start,900,2,'bullish',map,start+30*300);
+assert.equal(e.entryTime,start+900);assert.equal(e.exitTime,start+2700);assert(Math.abs(e.grossBps-(109/103-1)*10000)<1e-8);
+assert.equal(e.mfeBps,(110/103-1)*10000);assert.equal(e.maeBps,(102/103-1)*10000);assert(e.netBps<e.grossBps);assert(e.doubleCostNetBps<e.netBps);
+assert.equal(m.episode(start,900,2,'bullish',map,start+2700),null);
+const missing=new Map(map);missing.delete(start+1200);assert.equal(m.episode(start,900,2,'bullish',missing,start+9000),null);
+const later={...e,entryTime:e.entryTime+300,exitTime:e.exitTime+300};assert.equal(m.nonoverlap([later,e]).length,1);
+const actual=[{...e,stratum:'a',week:1},{...e,entryTime:e.exitTime,exitTime:e.exitTime+1800,stratum:'b',week:2}],pool=[...actual,{...e,entryTime:e.exitTime+3600,exitTime:e.exitTime+5400,stratum:'a',week:1}];
+const draw=m.matchedDraw(actual,pool,42);assert.equal(draw.length,2);assert.deepEqual(draw.map(r=>r.stratum).sort(),['a','b']);assert.deepEqual(draw,m.matchedDraw(actual,pool,42));assert.equal(m.matchedDraw(actual,[pool[0]],42),null);
+assert.equal(m.week(Date.parse('2026-10-26T00:00:00Z')/1000),m.week(Date.parse('2026-11-01T23:59:59Z')/1000));
+assert.notEqual(m.week(Date.parse('2026-11-02T00:00:00Z')/1000),m.week(Date.parse('2026-11-01T23:59:59Z')/1000));
+const ci=m.weeklyInterval([{week:1,x:10},{week:2,x:10}],'x',.001,1,100);assert.equal(ci.lower,10);
+const equal=[{...e,week:1,stratum:'1:bullish',netBps:10},{...e,week:2,stratum:'2:bullish',entryTime:e.exitTime,exitTime:e.exitTime+1800,netBps:10}];
+const tied=m.compare(equal,equal,'no-excess',{draws:5});assert(tied.available);assert.equal(tied.meanExcessBps,0);assert.equal(tied.excessInterval.lower,0);
+assert.equal(m.compare([],pool,'empty').available,false);
+assert(m.screen({signal:{count:0,weeks:0},absoluteDoubleCostInterval:{lower:null},benchmarks:{random:{available:false}}}).length>=3);
+console.log('Historical entry metrics: next-open endpoints, excursions, censoring, gaps, nonoverlap, exact matching and deterministic week bootstrap passed');

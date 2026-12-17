@@ -1,0 +1,11 @@
+const assert=require('assert'),f=require('../scripts/btc_spot_flow_edge_audit'),c=require('../scripts/btc_execution_cost_audit');
+const start=Date.parse('2026-10-30T00:00:00Z'),rows=Array.from({length:180},(_,i)=>{const minute=start+i*60000;return {type:'minute',source:'bybit',category:'spot',symbol:'BTCUSDT',minute,partial:false,quality:'complete',open:100+i*.01,close:100+i*.01+.005,buyNotional:80,sellNotional:20,meanDepthImbalance:.2,bookSamples:30,trades:50,meanSpreadBps:.1,firstTradeTime:minute+1000,lastTradeTime:minute+50000,lastEventTime:minute+50000,lastBookEventTime:minute+59000,lastReceiveTime:minute+50001,lastBookReceiveTime:minute+59001};}),availability=Object.fromEntries(rows.map(r=>[r.minute,r.minute+75000])),asOf=start+180*60000;
+const r=f.buildEpisodes({rows},availability,asOf);assert(r.rows.length>0);assert(r.rows.every(x=>x.takerImbalance>.5&&x.depthImbalance>0));
+assert.equal(f.buildEpisodes({rows},{},asOf).rows.length,0);
+const noEarlier={...availability};noEarlier[start+28*60000]=start+31*60000;
+const rejected=f.buildEpisodes({rows},noEarlier,asOf);assert(!rejected.rows.some(x=>x.decisionTime===start+30*60000));
+const map=new Map(rows.map(x=>[x.minute,x]));assert(f.outcome(start+30*60000,15,map,asOf));map.delete(start+35*60000);assert.equal(f.outcome(start+30*60000,15,map,asOf),null);
+assert(f.netBps(100,100,.25)<f.netBps(100,100,.1));assert(f.netBps(100,100,.1)<0);
+assert(f.gate([],1).includes('insufficient_publication_proven_days'));assert(f.gate([],100).includes('actual_account_fees_unconfirmed'));
+const audit=c.buildCostAudit({}, {}, {source:'bybit',candidates:[{id:'a',enabled:true,symbol:'BTCUSDT'}]});assert.equal(audit.profiles[0].approxRoundTripBps,24);assert.equal(audit.profiles[1].approxRoundTripBps,54);assert.equal(audit.profiles[2].approxRoundTripBps,15);assert.equal(audit.currentPaperCandidates[0].market,'linear-perpetual');
+assert(audit.profiles.every(p=>p.accountVerified===false));console.log('Spot flow audit: original-time availability, gaps, proxy outcomes, costs, market separation and no-advancement gates passed');

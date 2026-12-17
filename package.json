@@ -4,6 +4,10 @@
   "private": true,
   "description": "Local trading dashboard and automatable backtest research framework.",
   "scripts": {
+    "research:btc-protocol": "node cli/research_btc_protocol.js",
+    "test:btc-protocol": "node tests/btc_research_protocol.js",
+    "test:btc15m-strategies": "node tests/btc15m_strategies.js",
+    "research:btc15m-watch": "node scripts/watch_btc15m_research.js",
     "backtest": "node cli/backtest.js",
     "compare-strategies": "node cli/compare-strategies.js",
     "validate-pullback": "node cli/validate-pullback.js",

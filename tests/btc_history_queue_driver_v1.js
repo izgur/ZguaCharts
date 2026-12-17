@@ -1,0 +1,11 @@
+'use strict';
+const assert=require('node:assert/strict'),{route,workflow}=require('../scripts/btc_history_queue_flow_v1');
+function fixture(state,updates){const calls=[];let s={...state};return {calls,status:()=>({...s}),step:stage=>{calls.push(stage);s={...s,...updates[stage]};},reports:stage=>calls.push('reports-'+stage)};}
+assert.equal(route({v2Remaining:4,allocationRemaining:2,attemptsToday:64}),'budget-wait');assert.equal(route({v2Remaining:0,allocationRemaining:0,attemptsToday:64}),'complete');assert.throws(()=>route({v2Remaining:0,allocationRemaining:2,attemptsToday:65}),/budget/);
+let f=fixture({v2Remaining:4,allocationRemaining:2,attemptsToday:0},{v2:{v2Remaining:1,attemptsToday:12}}),r=workflow(f);assert.deepEqual(f.calls,['v2','reports-v2']);assert.equal(r.next,'v2');
+f=fixture({v2Remaining:1,allocationRemaining:2,attemptsToday:12},{v2:{v2Remaining:0,attemptsToday:16},allocation:{allocationRemaining:0,attemptsToday:32}});r=workflow(f);assert.deepEqual(f.calls,['v2','reports-v2','allocation']);assert.equal(r.next,'complete');
+f=fixture({v2Remaining:1,allocationRemaining:2,attemptsToday:60},{v2:{v2Remaining:0,attemptsToday:64}});assert.equal(workflow(f).next,'budget-wait');assert.deepEqual(f.calls,['v2','reports-v2']);
+f=fixture({v2Remaining:0,allocationRemaining:2,attemptsToday:0},{allocation:{allocationRemaining:0,attemptsToday:16}});assert.equal(workflow(f).next,'complete');assert.deepEqual(f.calls,['allocation']);
+f=fixture({v2Remaining:4,allocationRemaining:2,attemptsToday:0},{});workflow(f,false);assert.deepEqual(f.calls,[]);f=fixture({v2Remaining:1,allocationRemaining:2,attemptsToday:0},{v2:{v2Remaining:2}});assert.throws(()=>workflow(f),/grew/);let steps=0;assert.throws(()=>workflow({status:()=>({v2Remaining:1,allocationRemaining:2,attemptsToday:0}),step:()=>{steps++;throw Error('interrupted');},reports:()=>{throw Error('must not report');}}),/interrupted/);assert.equal(steps,1);console.log('Queue fixtures passed: budget, ordered handoff, at most one step per stage, dry-run, growth/error refusal');
+
+assert.equal(route({v2Remaining:0,allocationRemaining:2,attemptsToday:56,minimumAllocationAttempts:12}),'budget-wait');assert.equal(route({v2Remaining:0,allocationRemaining:2,attemptsToday:52,minimumAllocationAttempts:12}),'allocation');

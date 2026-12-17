@@ -1,0 +1,10 @@
+const assert=require('assert'),{decision}=require('../scripts/btc_entry_hypotheses_v4');
+const frame=Array.from({length:405},(_,i)=>({time:i*900,open:99,high:103,low:98,close:102,atr14:2,ema20:99,ema50:98,priorHigh20:101,priorLow20:98,volume:250,volumeMa20:100,hourClosedAt:i*900,hourClose:103,hourEma50:100,hourEma100:99,priceAction:{closeLocation:.9,bodyFraction:.6}}));
+frame[399].close=100;const flat={cooldown:0},p={takeProfitAtr:7.5,minRewardCostMultiple:2};
+assert(decision('volume-continuation',frame,400,flat,p).passed);
+assert(!decision('volume-continuation',frame,400,{position:{}},p).passed);
+const before=decision('volume-continuation',frame,400,flat,p);frame[401].close=1e9;assert.deepStrictEqual(before,decision('volume-continuation',frame,400,flat,p));
+assert.deepStrictEqual(before,decision('volume-continuation',frame.slice(0,401),400,flat,p));
+frame[400]={...frame[400],low:97,close:100.5,priorLow20:98};assert(decision('failed-breakdown-reclaim',frame,400,flat,p).passed);
+frame[400].hourClosedAt=400*900+1;assert(!decision('failed-breakdown-reclaim',frame,400,flat,p).passed);
+assert.throws(()=>decision('unknown',frame,400,flat,p));console.log('V4 entry hypotheses: positive setups, occupancy, closed context and prefix causality passed');

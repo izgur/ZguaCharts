@@ -1,0 +1,21 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {economics} = require('../scripts/report_btc_plan1_economics_v1');
+const t = {side: 'long', entryFillTime: 10, exitFillTime: 60, notional: 1000,
+  grossPnl: 10, feePaid: 2, slippagePaid: .4, netPnl: 7.6, exitReason: 'fixture'};
+const r = economics([t], 0, 100);
+assert.equal(r.timeInPositionPct, 50);
+assert.equal(r.durationWeightedEntryNotionalPctOfInitialCapital, 5);
+assert.equal(r.turnoverWeightedGrossBps, 100);
+assert.equal(r.turnoverWeightedFeesOnlyBps, 80);
+assert.equal(r.turnoverWeightedNetBps, 76);
+assert.equal(r.totals.netPct, .076);
+assert.equal(r.exits[0].count, 1);
+assert.equal(economics([], 0, 100).totals.netPct, null);
+assert.equal(economics([], 0, 100).turnoverWeightedNetBps, null);
+assert.throws(() => economics([t, {...t, entryFillTime: 59}], 0, 100));
+assert.throws(() => economics([{...t, exitFillTime: 100}], 0, 100));
+assert.throws(() => economics([{...t, netPnl: 10}], 0, 100));
+assert.throws(() => economics([{...t, notional: NaN}], 0, 100));
+assert.throws(() => economics([t], 100, 0));
+console.log('Plan1 economics fixtures passed');

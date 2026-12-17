@@ -1,0 +1,3 @@
+'use strict';
+const assert=require('node:assert/strict'),{signature}=require('../scripts/report_btc_4h_economic_paths_v2');
+const t={side:'long',entrySignalTime:1,entryFillTime:2,exitFillTime:3,entryPrice:100,exitPrice:102,size:1,grossPnl:2,feePaid:.2,slippagePaid:.1,netPnl:1.7};const a=[{scenario:'base',trades:[{...t,exitReason:'V1'}]}],b=[{scenario:'base',trades:[{...t,exitReason:'V2'}]}];assert.equal(signature(a),signature(b));assert.notEqual(signature(a),signature([{scenario:'base',trades:[{...t,entryFillTime:5}]}]));assert.notEqual(signature(a),signature([{scenario:'base',trades:[{...t,size:2}]}]));assert.throws(()=>signature([{scenario:'base',trades:[{}]}]),/Missing/);console.log('Economic path diagnostics fixtures passed');

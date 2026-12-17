@@ -1,4 +1,7 @@
 const registry = {};
+require('./btc15m').names.forEach(name=>registerStrategy({name,label:name.replace(/([a-z])([A-Z])/g,'$1 $2')+' (research)',
+  params:require('./btc15m').defaults(),entry:()=>false,exit:()=>false,risk:()=>({}),
+  intendedTimeframe:'15m',validationStatus:'unvalidated',symbolScope:'BTCUSDT'}));
 registerStrategy({name:"ZGUA", label:"ZGUA", params:{minStudies:1, accountEquity:10000, feePct:0.055, slippagePct:0.02}, requiresIndicators:false});
 
 function registerStrategy(strategy) {

@@ -1,0 +1,10 @@
+const assert=require('assert'),{evaluateReadiness,feeStatus}=require('../scripts/btc_spot_flow_reassess');
+const start=Date.parse('2026-10-31T20:00:00Z'),input={nowMs:start,lastAssessedMs:start-3600000,acceptedMinutes:3000,lastAcceptedMinutes:2700,eligibleDays:3,firstEligibleDay:Math.floor(Date.parse('2026-10-29T00:00:00Z')/86400000),collectionEndMs:Date.parse('2026-11-06T21:57:21Z')};
+assert(!evaluateReadiness(input).shouldAssess);assert(evaluateReadiness(input).collectionWindowInsufficient);assert.equal(evaluateReadiness(input).maximumCalendarDaysByDeadline,9);
+assert(evaluateReadiness({...input,nowMs:start+86400000,acceptedMinutes:4200}).shouldAssess);
+assert.equal(evaluateReadiness({...input,nowMs:start+86400000}).reason,'INSUFFICIENT_NEW_PUBLICATION_EVIDENCE');
+assert.equal(evaluateReadiness({...input,acceptedMinutes:1}).reason,'PUBLICATION_EVIDENCE_REGRESSED');
+assert.equal(evaluateReadiness({...input,nowMs:input.collectionEndMs}).reason,'COLLECTION_WINDOW_ENDED');
+assert.equal(feeStatus(null).confirmed,false);assert.throws(()=>feeStatus({confirmedByUser:true,entity:'bybit-global',market:'linear',symbol:'BTCUSDT',makerFeePct:.02,takerFeePct:.055}));
+assert(feeStatus({confirmedByUser:true,entity:'bybit-eu',market:'spot',symbol:'BTCUSDT',makerFeePct:.25,takerFeePct:.25}).confirmed);
+console.log('Flow followup: UTC-day/new-data gates, deadline bounds, evidence regression and fee profile validation passed');

@@ -421,6 +421,10 @@ function annotateReplacementSemantics(rows, activeEvidence, rules) {
       row.replacementRejectionReasons.push("reproducibility_not_checked");
     }
     row.replacementEligible = row.replacementRejectionReasons.length === 0;
+    if (!row.isActiveBaseline) {
+      row.replacementEligible = false;
+      row.replacementRejectionReasons.push('exploratory_only_requires_independent_btc_protocol');
+    }
     if (row.replacementEligible) row.finalCandidateTier = "REPLACEMENT_ELIGIBLE";
     row.practicalRank = null;
   });
@@ -574,6 +578,7 @@ function walkForwardSummary(row, candles, regimeCandles, executionCandles, conte
   const failFoldCount = folds.length - passFoldCount;
   const negativeFoldCount = folds.filter((fold) => fold.totalReturnPct < 0).length;
   return {
+    method: 'IN_SAMPLE_TEMPORAL_SENSITIVITY_NOT_INDEPENDENT_WALK_FORWARD',
     status: failFoldCount > passFoldCount || negativeFoldCount > Math.floor(folds.length / 2) ? "FRAGILE" : failFoldCount || negativeFoldCount ? "WATCH" : "STABLE",
     passFoldCount,
     failFoldCount,
@@ -657,7 +662,7 @@ function saveResult(payload) {
 }
 
 const days = periodDays(args.period);
-const symbols = parseCsv(args.symbols, ["ETHUSDT", "BTCUSDT", "SOLUSDT"]);
+const symbols = parseCsv(args.symbols, ["BTCUSDT"]);
 const timeframes = parseCsv(args.timeframes, ["1h", "4h"]);
 const requestedStrategies = parseCsv(args.strategies, AUTO_STRATEGIES);
 const maxCandidates = Math.max(1, Math.min(Number(args.maxCandidates || args.max_candidates || 100), 600));
@@ -671,7 +676,7 @@ const optimizerParams = args.optimizerParams
   ? parseCsv(args.optimizerParams, [])
   : [];
 const active = {
-  symbol: args.activeSymbol || "ETHUSDT",
+  symbol: args.activeSymbol || "BTCUSDT",
   timeframe: args.activeTimeframe || "1h",
   strategy: args.activeStrategy || "SimpleAtrTrendV2"
 };
@@ -770,6 +775,7 @@ Promise.all([
   entries.forEach(([key, candles]) => { candlesByKey[key] = candles; });
   executionEntries.forEach(([key, candles]) => { executionCandlesByKey[key] = candles; });
   const warnings = [];
+  warnings.push('Exploratory in-sample optimization only: use research:btc-protocol for independent validation. No replacement approval is issued here.');
   const timings = {
     startedAt: new Date(startedAt).toISOString(),
     fetchAndSetupMs: Date.now() - startedAt,

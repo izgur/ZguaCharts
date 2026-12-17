@@ -79,6 +79,8 @@ function runBacktestOnCandles(options) {
     equity = closePosition(tradeList, equity, position, frame[frame.length - 1], frame[frame.length - 1].close, "End of data", feePct, slippagePct);
   }
 
+  if (equityCurve.length) equityCurve[equityCurve.length - 1].equity = round(equity, 8);
+
   return formatResult({
     symbol: options.symbol,
     interval: options.interval,
@@ -94,6 +96,7 @@ function runBacktestOnCandles(options) {
 }
 
 function usesRegimeRunner(name) {
+  if (require('../strategies/btc15m').isStrategy(name)) return true;
   return [
     "RegimeFilteredTrendStrategy",
     "RegimeDonchian20",

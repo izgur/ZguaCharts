@@ -2,6 +2,7 @@ const data = require("../data");
 const indicators = require("../indicators");
 const regime = require("../regime");
 const marketAssessment = require('./marketAssessment');
+const btc15m = require('../strategies/btc15m');
 
 const MTF_CONTEXT_CACHE = new Map();
 const MTF_CONTEXT_CACHE_LIMIT = 12;
@@ -48,10 +49,14 @@ const BLOCKERS = [
 
 function run(options) {
   var strategyName = options.strategy || "RegimeFilteredTrendStrategy";
+  if (btc15m.isStrategy(strategyName) && (options.symbol !== 'BTCUSDT' || options.interval !== '15m')) throw new Error('This research tactic is restricted to BTCUSDT 15m; its name is an intended timeframe, not proof of optimality.');
   var params = Object.assign({}, defaultParams(strategyName), options.params || {});
   if (options.assessmentOnly) delete params.researchExitMode;
   params = normalizeExecutionParams(params);
   params.strategyName = strategyName;
+  if(strategyName==='RelativeStrengthFreshV3'){
+    params.rsBenchmarkMode = (options.benchmarkCandles||[]).length ? 'explicit' : ['BTCUSDT','BTCUSD','BTCUSDC','BTC'].includes(String(options.symbol||'').toUpperCase()) ? 'cash' : 'btc';
+  }
   params.executionTimeframe = options.executionInterval || options.executionTimeframe || options.execution_timeframe || options.interval || options.timeframe;
   if (typeof options.customEntry === "function") params.customEntry = options.customEntry;
   var candles = data.normalizeCandles(options.candles || []);
@@ -97,12 +102,31 @@ function run(options) {
       });
     });
     frame = attachMultiTimeframeContext(frame, params);
+    if (btc15m.isStrategy(strategyName)) frame = btc15m.enrich(frame);
     if (options.frameCache) {
       options.frameCache.set(frameKey, frame);
       while (options.frameCache.size > 12) options.frameCache.delete(options.frameCache.keys().next().value);
     }
   }
   var execution = buildExecutionContext(options, frame);
+  if (params.strictResearch) {
+    if (options.symbol !== 'BTCUSDT' || options.source !== 'bybit_spot') throw new Error('Strict research requires BTCUSDT spot.');
+    if (candles.length !== (options.candles || []).length || execution.candles.length !== (options.executionCandles || []).length) throw new Error('Strict research cannot normalize away invalid or duplicate bars.');
+    if (options.resumeState || options.incremental) throw new Error('Strict research cannot modify paper checkpoints.');
+    if (params.shortMode || params.reversionDirection === 'short' || params.reversionDirection === 'both') throw new Error('Strict spot research is long-only.');
+    if (params.fillModel !== 'next-open') throw new Error('Strict research requires next-open execution.');
+    var signalSeconds = executionIntervalSeconds(options.interval || options.timeframe);
+    var executionSeconds = executionIntervalSeconds(execution.interval);
+    if (!execution.active || signalSeconds % executionSeconds) throw new Error('Strict research requires real lower-timeframe execution candles.');
+    var executionTimes = new Set(execution.candles.map(function(bar) { return bar.time; }));
+    frame.forEach(function(bar, index) {
+      if (index && bar.time !== frame[index-1].time + signalSeconds) throw new Error('Strict research signal history has gaps.');
+      for (var time = bar.time; time < bar.time + signalSeconds; time += executionSeconds) {
+        if (!executionTimes.has(time)) throw new Error('Strict research execution coverage is incomplete.');
+      }
+    });
+    if (!(params.riskPct > 0 && params.riskPct <= 0.0025) || !(params.maxPositionPct > 0 && params.maxPositionPct <= 100)) throw new Error('Strict research risk/exposure limit exceeded.');
+  }
   if (params.researchExitMode && !['staged','adaptive','momentum'].includes(params.researchExitMode)) throw new Error('Unknown research exit mode');
   if (params.researchExitMode && (!execution.active || execution.interval !== '5m')) throw new Error('Research exits require real 5m execution candles');
   if (params.researchExitMode && frame.length > 200) {
@@ -130,6 +154,7 @@ function run(options) {
     dailyRealizedPnl: {},
     diagnostics: createDiagnostics(frame.length, params)
   };
+  if (params.strictResearch) state.researchRiskCurve = [];
   state.diagnostics.execution = execution.diagnostics;
   var resume = options.resumeState;
   var checkpointIdentity = JSON.stringify([strategyName, options.interval, execution.interval, params]);
@@ -167,7 +192,7 @@ function run(options) {
       closePosition(state, frame, i, row.open, state.pendingExit.reason, params, state.pendingExit);
       state.pendingExit = null;
     }
-    if (state.pendingEntry && !state.position) {
+    if (state.pendingEntry && !state.position && (!params.strictResearch || i >= state.pendingEntry.signalIndex + 1 + Number(params.entryDelayBars || 0))) {
       openPosition(state, frame, state.pendingEntry.signalIndex, i, state.pendingEntry.side, params, executionFillRow(execution, row.time));
       state.pendingEntry = null;
     }
@@ -183,7 +208,7 @@ function run(options) {
         var flatEquity = currentEquity(state, row);
         state.peak = Math.max(state.peak, flatEquity);
         state.equityCurve.push({
-          time: row.time,
+          time: row.time + (params.strictResearch ? executionIntervalSeconds(options.interval || options.timeframe) : 0),
           equity: round(flatEquity, 4),
           equityPct: round((flatEquity / params.accountEquity - 1) * 100, 4)
         });
@@ -223,7 +248,8 @@ function run(options) {
       readinessRows.push(entryReadiness(frame, i, state, params, execution, entry, setup, readinessTrigger));
     }
     collectDiagnostics(state.diagnostics, frame, i, entry, state);
-    if (!state.position && !state.pendingEntry && entry.passed && dailyLossAllowsEntry(state, row, params)) {
+    var researchTradingAllowed = !params.strictResearch || !options.tradeStartTime || row.time >= options.tradeStartTime;
+    if (!state.position && !state.pendingEntry && researchTradingAllowed && entry.passed && dailyLossAllowsEntry(state, row, params)) {
       if (shouldDeferEntry(params, i, frame.length)) {
         state.pendingEntry = {
           signalIndex: i,
@@ -239,9 +265,10 @@ function run(options) {
     }
 
     var equity = currentEquity(state, row);
+    if (params.strictResearch && (!(equity > 0) || !Number.isFinite(equity))) throw new Error('Strict research insolvency or nonfinite equity.');
     state.peak = Math.max(state.peak, equity);
     state.equityCurve.push({
-      time: row.time,
+      time: row.time + (params.strictResearch ? executionIntervalSeconds(options.interval || options.timeframe) : 0),
       equity: round(equity, 4),
       equityPct: round((equity / params.accountEquity - 1) * 100, 4)
     });
@@ -283,18 +310,24 @@ function run(options) {
     });
   }
 
-  if (params.researchExitMode && state.equityCurve.length) {
+  if (state.equityCurve.length) {
     var finalPoint = state.equityCurve[state.equityCurve.length-1];
     finalPoint.equity = round(state.cash,4);
     finalPoint.equityPct = round((state.cash/params.accountEquity-1)*100,4);
   }
   var result = formatResult(options, params, frame, state);
+  if (params.strictResearch) {
+    result.researchRiskCurve = state.researchRiskCurve;
+    var reconciledCash = params.accountEquity + state.trades.reduce(function(sum, trade) { return sum + trade.netPnl; }, 0);
+    if (Math.abs(reconciledCash - state.cash) > 0.02) throw new Error('Strict research cash/PnL reconciliation failed.');
+  }
   if (strategyName === 'RelativeStrengthFreshV3') result.diagnostics.freshV3 = {
     benchmarkCandles:regimeCandles.length,executionCandles:execution.candles.length,
     signalTimeframe:options.interval||options.timeframe,executionTimeframe:execution.interval,
     freshnessMaxBars:params.freshnessMaxBars,freshnessMaxDriftAtr:params.freshnessMaxDriftAtr,
     roundTripCostPct:params.roundTripCostPct,costMultiple:params.readinessCostMultiple,
-    rule:'Closed signal bar, newly qualifying relative strength, affordable ATR stop and complete green-close 5m confirmation; next-open fill.'
+    benchmarkMode:params.rsBenchmarkMode,
+    rule:'Closed signal bar, newly qualifying strength ('+(params.rsBenchmarkMode==='cash'?'BTC versus cash':'relative to '+params.rsBenchmarkMode+' benchmark')+'), affordable ATR stop and complete green-close 5m confirmation; next-open fill.'
   };
   if (options.collectReadiness) {
     var reviewState = {cash:Number(params.accountEquity),position:null,pendingEntry:null,pendingExit:null,cooldown:0,dailyRealizedPnl:{}};
@@ -454,6 +487,7 @@ function causalMomentumLabel(frame, index) {
 }
 
 function defaultParams(strategyName) {
+  if (btc15m.isStrategy(strategyName)) return Object.assign({},defaultParams('RegimeFilteredTrendStrategy'),btc15m.defaults());
   if (strategyName === 'RelativeStrengthFreshV3') return Object.assign({}, defaultParams('RelativeStrengthV2'), {
     freshnessMaxBars: 0, freshnessMaxDriftAtr: 0.5, readinessCostMultiple: 3,
     takerFeePct: 0.055, slippagePct: 0.02, slippageBps: 2, maxPositionPct: 100, maxNotional: 10000
@@ -769,6 +803,7 @@ function dailyLossAllowsEntry(state, row, params) {
 
 function entrySignal(frame, index, state, params) {
   if (typeof params.customEntry === "function") return params.customEntry(frame.slice(0, index + 1), index, state, params);
+  if (btc15m.isStrategy(params.strategyName)) return btc15m.entry(frame,index,state,params);
   if (params.strategyName === "RegimeDonchian20") return donchian20Entry(frame, index, state, params);
   if (params.strategyName === "RegimeDonchianCloseConfirm") return closeConfirmEntry(frame, index, state, params);
   if (params.strategyName === "RegimePullbackTrend") return pullbackTrendEntry(frame, index, state, params);
@@ -1062,7 +1097,7 @@ function relativeStrengthV2Entry(frame, index, state, params) {
     blockers.push("relativeStrengthFailed");
   } else {
     var symbolReturn = (row.close - frame[index - lookback].close) / frame[index - lookback].close;
-    var benchmarkReturn = (benchmarkClose - previousBenchmarkClose) / previousBenchmarkClose;
+    var benchmarkReturn = params.strategyName==='RelativeStrengthFreshV3' && params.rsBenchmarkMode==='cash' ? 0 : (benchmarkClose - previousBenchmarkClose) / previousBenchmarkClose;
     if (!(symbolReturn > benchmarkReturn + params.rsThreshold && row.rsi14 >= params.rsiMin && row.rsi14 <= params.rsiMax && row.close > row.ema20)) blockers.push("relativeStrengthFailed");
   }
   if (!params.shortMode || blockers.length === 0) return signalFromBlockers(blockers);
@@ -1546,6 +1581,11 @@ function exitSignal(position, frame, index, params, execution) {
   var row = frame[index];
   var previous = index > 0 ? frame[index - 1] : row;
   var lowerTimeframeExitsActive = execution && execution.active;
+  if (btc15m.isStrategy(params.strategyName)) {
+    if (!lowerTimeframeExitsActive && row.low<=position.trailingStop) return {price:Math.min(row.open,position.trailingStop),reason:'BTC 15m protective stop',kind:'stop'};
+    if (!lowerTimeframeExitsActive && position.takeProfit && row.high>=position.takeProfit) return {price:Math.max(row.open,position.takeProfit),reason:'BTC 15m target',kind:'take-profit'};
+    return btc15m.exit(frame,index,position,params);
+  }
   if (position.side === "long") {
     if (!lowerTimeframeExitsActive && row.low <= position.trailingStop) return { price: position.trailingStop, reason: "ATR trailing stop", kind: "stop" };
     var barsHeld = row.__index - position.entryIndex;
@@ -1730,6 +1770,13 @@ function closeOnExecutionCandle(state, frame, signalIndex, params, execution, si
   for (; i < execution.candles.length; i += 1) {
     var row = execution.candles[i];
     if (row.time > endTime) break;
+    if (params.strictResearch) {
+      // A long protective stop bounds the adverse path, except for a gap at open.
+      var adverse = row.low <= position.trailingStop ? Math.min(row.open, position.trailingStop) : row.low;
+      var marked = state.cash + (adverse-position.entryPrice)*position.size;
+      if (!(marked > 0) || !Number.isFinite(marked)) throw new Error('Strict research intrabar insolvency.');
+      state.researchRiskCurve.push({time:row.time+executionIntervalSeconds(execution.interval),equity:marked});
+    }
     position.executionCursor = i;
     var exit = executionExitSignal(position, row, execution.interval);
     if (!exit) {
@@ -1810,6 +1857,7 @@ function softExecutionExitSignal(position, row, referenceRow, params, executionI
 }
 
 function openPosition(state, frame, signalIndex, fillIndex, side, params, executionFill) {
+  if (params.strictResearch && (!executionFill || side !== 'long')) throw new Error('Strict research cannot substitute an execution fill or short spot.');
   var signalRow = frame[signalIndex];
   var fillRow = executionFill || frame[fillIndex];
   var stopDistance = signalRow.atr14 * params.initialStopAtrMultiplier;
@@ -1818,6 +1866,7 @@ function openPosition(state, frame, signalIndex, fillIndex, side, params, execut
   var rawEntry = applySlippage(baseEntry, side, "entry", params);
   if (params.maxPositionPct > 0) size = Math.min(size, state.cash * params.maxPositionPct / 100 / rawEntry);
   if (params.maxNotional > 0) size = Math.min(size, params.maxNotional / rawEntry);
+  if (params.strictResearch) size = Math.min(size, state.cash / (rawEntry * (1 + params.takerFeePct / 100)));
   var notional = rawEntry * size;
   if (!Number.isFinite(size) || size <= 0) return;
   var fee = notional * params.takerFeePct / 100;
@@ -1843,7 +1892,7 @@ function openPosition(state, frame, signalIndex, fillIndex, side, params, execut
     initialStopDistance: stopDistance,
     initialStop: side === "long" ? rawEntry - stopDistance : rawEntry + stopDistance,
     trailingStop: side === "long" ? rawEntry - stopDistance : rawEntry + stopDistance,
-    takeProfit: ["FibPullbackContinuationV1", "MtfPullback15mV1", "VwapReversion15mV1", "VwapReversion15mFastV1", "BtcMeanReversion4hV1", "SqueezePullbackHold4hV1", "BtcRegimeController4hV1"].includes(params.strategyName)
+    takeProfit: (btc15m.isStrategy(params.strategyName) || ["FibPullbackContinuationV1", "MtfPullback15mV1", "VwapReversion15mV1", "VwapReversion15mFastV1", "BtcMeanReversion4hV1", "SqueezePullbackHold4hV1", "BtcRegimeController4hV1"].includes(params.strategyName))
       ? (side === "long" ? rawEntry + signalRow.atr14 * Number(params.takeProfitAtr || 2.8) : rawEntry - signalRow.atr14 * Number(params.takeProfitAtr || 2.8))
       : null,
     bestClose: fillRow.close,
@@ -1932,6 +1981,7 @@ function closePositionAtFillRow(state, frame, fillRow, exitPrice, reason, params
   var cashDelta = gross - exitFee;
   var net = cashDelta - position.entryFee;
   state.cash += cashDelta;
+  if (params.strictResearch && (!(state.cash > 0) || !Number.isFinite(state.cash))) throw new Error('Strict research insolvency at exit.');
   state.grossPnl += grossBeforeCosts;
   state.totalFees += exitFee;
   state.totalSlippage += exitSlippage;
@@ -2010,6 +2060,7 @@ function entryBasePrice(signalRow, fillRow, side, params) {
 }
 
 function exitBasePrice(fillRow, signalPrice, side, params, kind) {
+  if (params.strictResearch && kind === 'take-profit') return signalPrice;
   if (kind === "soft-execution-exit") return signalPrice;
   if (kind === "stop") {
     if (side === "long" && fillRow.open < signalPrice) return fillRow.open;

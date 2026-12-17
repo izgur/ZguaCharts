@@ -1,0 +1,17 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {coverage, economics, concentration, attribution} = require('../scripts/recheck_legacy_and_breakout_v1');
+const b = time => ({time, open: 10, high: 12, low: 9, close: 11, volume: 1});
+assert.equal(coverage([b(0), b(300)], 300, 0, 600).complete, true);
+assert.equal(coverage([b(0)], 300, 0, 600).missing, 1);
+assert.equal(coverage([b(0), b(0)], 300, 0, 600).complete, false);
+assert.equal(coverage([{...b(0), high: 5}], 300, 0, 300).complete, false);
+const trades = [{grossPnl: 100, feePaid: 10, slippagePaid: 5, netPnl: 85}, {grossPnl: -20, feePaid: 2, slippagePaid: 1, netPnl: -23}];
+const e = economics({tradeList: trades, totalReturn: .62});
+assert.equal(e.grossPct, .8); assert.equal(e.feesOnlyPct, .68); assert.equal(e.netPct, .62);
+assert.equal(e.curveMinusLedgerCurrency, 0);
+assert.throws(() => economics({tradeList: [{...trades[0], netPnl: 99}]}), /reconciliation/);
+assert.equal(concentration(trades).netWithoutLargestWinnerPct, -.23);
+assert.equal(concentration([]).largestWinnerShareOfPositivePnl, null);
+assert.equal(attribution(trades, () => 'all')[0].net, 62);
+console.log('Legacy/breakout audit fixtures passed: coverage, duplication, costs, ledger and concentration.');

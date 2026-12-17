@@ -257,7 +257,7 @@ def run_job(args, state: dict, path: Path, job: dict) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Resumable research optimizer campaign runner.")
     parser.add_argument("--campaign", default="default-4h-promising")
-    parser.add_argument("--symbols", default="BTCUSDT,ETHUSDT")
+    parser.add_argument("--symbols", default="BTCUSDT")
     parser.add_argument("--timeframes", default="4h")
     parser.add_argument("--strategies", default="EmaBounceV2,BreakoutRetestV2")
     parser.add_argument("--period", default="1460d")
