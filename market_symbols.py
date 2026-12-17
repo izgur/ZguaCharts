@@ -15,7 +15,9 @@ def instrument(source, symbol, description, exchange, category, kind, exchange_t
         display += ".P"
     elif kind == "Spot" and " / " in description:
         display = description.replace(" / ", "")
+    pair = description.split(' / ')
     return {"id": source + ":" + symbol, "source": source, "symbol": symbol,
+            "baseAsset":pair[0] if len(pair)==2 else None,"quoteAsset":pair[1] if len(pair)==2 else None,
             "displaySymbol": display,
             "description": description, "exchange": exchange, "category": category,
             "type": kind, "exchangeType": exchange_type}
@@ -30,7 +32,12 @@ def catalog(source, bucket):
                 info["exchange"], "Crypto", row["type"], "Spot" if row["type"] == "Spot" else "Options" if row["type"] == "Option" else "Futures") for row in catalog_rows(source)]}
     if source == "binance":
         payload = symbol_catalog()
-        return {"instruments": [instrument(source, symbol, symbol, "Binance", "Crypto", "Spot", "Spot") for symbol in payload["symbols"]],
+        def description(symbol):
+            record = payload.get('markets',{}).get(symbol,{})
+            if record.get('base') and record.get('quote'): return record['base']+' / '+record['quote']
+            quote = next((q for q in ('FDUSD','USDT','USDC','TUSD','BTC','ETH','BNB','EUR','USD','TRY','BRL') if symbol.endswith(q) and len(symbol)>len(q)),None)
+            return symbol[:-len(quote)]+' / '+quote if quote else symbol
+        return {"instruments": [instrument(source, symbol, description(symbol), "Binance", "Crypto", "Spot", "Spot") for symbol in payload["symbols"]],
                 "warning": payload.get("warning")}
     if source in ("bybit", "bybit_spot", "bybit_inverse"):
         category = "linear" if source == "bybit" else MARKETS[source][2]

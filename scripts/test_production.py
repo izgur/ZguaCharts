@@ -12,7 +12,7 @@ PATTERNS = ('test_account*.py','test_indicator*.py','test_community_indicators.p
             'test_extended_indicators.py','test_user_profiles.py','test_chart_alerts*.py',
             'test_resend_mail.py','test_mail_store.py','test_deployment.py',
             'test_postgres_storage.py','test_hosted_boundary.py','test_guest_tactic_demo.py',
-            'test_zgua*.py','test_bybit_loading.py','test_calendar_timeframes.py','test_production_limits.py')
+            'test_zgua*.py','test_bybit_loading.py','test_calendar_timeframes.py','test_production_limits.py','test_market_data.py')
 
 if __name__ == '__main__':
     suite = unittest.TestSuite(unittest.defaultTestLoader.discover(str(ROOT/'tests'),pattern=pattern) for pattern in PATTERNS)

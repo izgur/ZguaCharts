@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_SCHEMA = {
+    "market_data_cache": "cache_key payload updated",
     "schema_migrations": "version applied_at",
     "users": "id name salt hash first_name last_name email email_verified avatar role disabled totp_secret totp_pending totp_pending_until totp_last recovery",
     "account_sequence": "singleton next_id",
@@ -104,6 +105,8 @@ def validate_environment(env=None):
     if not production_mode(env):
         return []
     errors = []
+    if env.get("ZGUA_LOCAL_ONLY") == "1":
+        errors.append("ZGUA_LOCAL_ONLY")
     if not _postgres_url_valid(env.get("DATABASE_URL")):
         errors.append("DATABASE_URL")
     if env.get("DATABASE_URL_UNPOOLED") and not _postgres_url_valid(env["DATABASE_URL_UNPOOLED"]):

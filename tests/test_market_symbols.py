@@ -47,6 +47,14 @@ class MarketSymbolTests(unittest.TestCase):
         response = zgua_app.app.test_client().get("/api/market/instruments?source=madeup")
         self.assertEqual(response.status_code, 400)
 
+    def test_binance_cross_pairs_keep_quote_currency(self):
+        with patch.object(market_symbols,'symbol_catalog',return_value={'symbols':['ETHBTC','SOLBTC','BTCUSDT']}):
+            rows=market_symbols.search_catalog('binance')['instruments']
+        eth=next(r for r in rows if r['symbol']=='ETHBTC')
+        self.assertEqual(eth['description'],'ETH / BTC')
+        self.assertEqual(eth['quoteAsset'],'BTC')
+        self.assertEqual(eth['baseAsset'],'ETH')
+
 
 if __name__ == "__main__":
     unittest.main()

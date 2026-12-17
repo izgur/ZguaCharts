@@ -1,0 +1,206 @@
+"""Curated source directory. Unverified access is never advertised as free API."""
+GROUPS = [
+ ('derivatives','Derivatives & order flow'), ('onchain','On-chain intelligence'),
+ ('defi','DeFi & liquidity'), ('macro','Macro & sentiment')]
+
+METRICS = [
+ ('price','BTC / ETH price','USDT','bybit',True),
+ ('oi','Open interest','base asset','bybit',True),
+ ('funding','Funding rate','% per funding event','bybit',True),
+ ('longshort','Long / short account ratio','ratio','bybit',True),
+ ('spotperp','Spot / perpetual volume ratio','quote-volume ratio','bybit',True),
+ ('basis','Perpetual / spot price basis','%','bybit',True),
+ ('cvd','Cumulative volume delta','provider volume units','coinalyze',False),
+ ('liquidations','Liquidation volume','USD','coinalyze',False),
+ ('buyshare','Buy-volume share','% of reported volume','coinalyze',False),
+ ('netflows','Exchange netflows','provider-defined','cryptoquant',False),
+ ('stablecoins','Stablecoin supply','USD','defillama',True),
+ ('mvrv','MVRV Z-Score','Z-score','coinmetrics',False),
+ ('iv','Options implied volatility','index points','deribit',True),
+ ('skew','Options skew','provider-defined','laevitas',False),
+ ('macro','Global liquidity / macro','series-specific','fred',False),
+ ('sentiment','Fear & Greed','0-100','alternative',True),
+ ('btcd','BTC dominance','%','coingecko',True),
+ ('ethd','ETH dominance','%','coingecko',True),
+ ('btcethd','BTC + ETH dominance','%','coingecko',True),
+ ('usdtd','USDT dominance','%','coingecko',True),
+ ('totalcap','Total crypto market cap','USD','coingecko',True),
+ ('exbtccap','Market cap excluding BTC','USD','coingecko',True),
+ ('exbtcethcap','Market cap excluding BTC + ETH','USD','coingecko',True),
+]
+
+# Access flags are deliberately conservative; unknown plans are linked, not fetched.
+SOURCES = [
+ ('coingecko','CoinGecko','macro','https://www.coingecko.com/en/global-charts','https://docs.coingecko.com/reference/crypto-global','free',['no-key'],['btcd','ethd','btcethd','usdtd','totalcap','exbtccap','exbtcethcap']),
+ ('bybit','Bybit','derivatives','https://www.bybit.com','https://bybit-exchange.github.io/docs/v5/intro','free',['no-key','history','realtime','websocket'],['price','oi','funding','longshort','spotperp','basis']),
+ ('coinalyze','Coinalyze','derivatives','https://coinalyze.net/','https://api.coinalyze.net/v1/doc/','free',['key','history'],['cvd','liquidations','buyshare']),
+ ('coinglass','CoinGlass','derivatives','https://www.coinglass.com/','https://docs.coinglass.com/','paid',['key','history'],[]),
+ ('coinank','CoinAnk','derivatives','https://coinank.com/','','unknown',[],[]),
+ ('hyblock','Hyblock Capital','derivatives','https://hyblockcapital.com/','','unknown',[],[]),
+ ('velo','Velo Data','derivatives','https://www.velo.xyz/','https://docs.velo.xyz/','unknown',[],[]),
+ ('laevitas','Laevitas','derivatives','https://laevitas.ch/','https://docs.laevitas.ch/','unknown',[],[]),
+ ('tradinglite','TradingLite','derivatives','https://tradinglite.com/','','unknown',[],[]),
+ ('tensorcharts','TensorCharts','derivatives','https://www.tensorcharts.com/','','unknown',[],[]),
+ ('bookmap','Bookmap','derivatives','https://bookmap.com/','https://github.com/BookmapAPI','unknown',[],[]),
+ ('exocharts','Exocharts','derivatives','https://exocharts.com/','','unknown',[],[]),
+ ('tradingview','TradingView','derivatives','https://www.tradingview.com/','https://www.tradingview.com/HTML5-stock-forex-bitcoin-charting-library/','library',['library-only'],[]),
+ ('aggr','aggr.trade','derivatives','https://aggr.trade/','https://github.com/Tucsky/aggr','opensource',['source-code'],[]),
+ ('kingfisher','Kingfisher','derivatives','https://thekingfisher.io/','','unknown',[],[]),
+ ('material','Material Indicators','derivatives','https://materialindicators.com/','','unknown',[],[]),
+ ('alphractal','Alphractal','derivatives','https://alphractal.com/','','unknown',[],[]),
+ ('deribit','Deribit','derivatives','https://www.deribit.com/','https://docs.deribit.com/','free',['no-key','history','realtime','websocket'],['iv']),
+ ('glassnode','Glassnode','onchain','https://studio.glassnode.com/','https://docs.glassnode.com/basic-api/api','paid',['key','history'],[]),
+ ('cryptoquant','CryptoQuant','onchain','https://cryptoquant.com/','https://cryptoquant.com/apis','unknown',[],[]),
+ ('santiment','Santiment','onchain','https://app.santiment.net/','https://academy.santiment.net/sanapi/','unknown',[],[]),
+ ('intotheblock','IntoTheBlock','onchain','https://www.intotheblock.com/','','unknown',[],[]),
+ ('nansen','Nansen','onchain','https://app.nansen.ai/','https://docs.nansen.ai/','unknown',[],[]),
+ ('arkham','Arkham','onchain','https://intel.arkm.com/','','unknown',[],[]),
+ ('dune','Dune','onchain','https://dune.com/','https://docs.dune.com/api-reference/overview/introduction','unknown',[],[]),
+ ('flipside','Flipside','onchain','https://flipsidecrypto.xyz/','','unknown',[],[]),
+ ('tokenterminal','Token Terminal','onchain','https://tokenterminal.com/','https://docs.tokenterminal.com/','unknown',[],[]),
+ ('coinmetrics','Coin Metrics','onchain','https://coinmetrics.io/','https://docs.coinmetrics.io/api/v4/','free',['no-key','history','limited-coverage'],[]),
+ ('messari','Messari','onchain','https://messari.io/','https://docs.messari.io/','unknown',[],[]),
+ ('blockchair','Blockchair','onchain','https://blockchair.com/','https://blockchair.com/api/docs','unknown',[],[]),
+ ('whalealert','Whale Alert','onchain','https://whale-alert.io/','https://developer.whale-alert.io/','unknown',[],[]),
+ ('bitinfocharts','BitInfoCharts','onchain','https://bitinfocharts.com/','','unknown',[],[]),
+ ('lookintobitcoin','LookIntoBitcoin','onchain','https://www.lookintobitcoin.com/charts/','','unknown',[],[]),
+ ('checkonchain','Checkonchain','onchain','https://charts.checkonchain.com/','','unknown',[],[]),
+ ('bitcoinmagazinepro','Bitcoin Magazine Pro','onchain','https://www.bitcoinmagazinepro.com/charts/','','unknown',[],[]),
+ ('mempool','Mempool.space','onchain','https://mempool.space/','https://mempool.space/docs/api/rest','unknown',[],[]),
+ ('etherscan','Etherscan','onchain','https://etherscan.io/','https://docs.etherscan.io/','unknown',[],[]),
+ ('solscan','Solscan','onchain','https://solscan.io/','https://pro-api.solscan.io/pro-api-docs/v2.0','unknown',[],[]),
+ ('bubblemaps','Bubblemaps','onchain','https://app.bubblemaps.io/','','unknown',[],[]),
+ ('chainalysis','Chainalysis','onchain','https://www.chainalysis.com/','','unknown',[],[]),
+ ('allium','Allium','onchain','https://www.allium.so/','https://docs.allium.so/','unknown',[],[]),
+ ('artemis','Artemis Analytics','onchain','https://app.artemisanalytics.com/','','unknown',[],[]),
+ ('defillama','DefiLlama','defi','https://defillama.com/','https://api-docs.defillama.com/','free',['no-key','history','limited-coverage'],['stablecoins']),
+ ('dexscreener','DEX Screener','defi','https://dexscreener.com/','https://docs.dexscreener.com/api/reference','unknown',[],[]),
+ ('geckoterminal','GeckoTerminal','defi','https://www.geckoterminal.com/','https://api.geckoterminal.com/docs/index.html','unknown',[],[]),
+ ('dextools','DEXTools','defi','https://www.dextools.io/','https://developer.dextools.io/','unknown',[],[]),
+ ('birdeye','Birdeye','defi','https://birdeye.so/','https://docs.birdeye.so/','unknown',[],[]),
+ ('dexguru','DexGuru','defi','https://dex.guru/','https://docs.dex.guru/','unknown',[],[]),
+ ('defisafety','DeFiSafety','defi','https://www.defisafety.com/','','unknown',[],[]),
+ ('l2beat','L2Beat','defi','https://l2beat.com/','','unknown',[],[]),
+ ('defipulse','DeFi Pulse','defi','https://www.defipulse.com/','','unknown',[],[]),
+ ('aave','Aave','defi','https://app.aave.com/','','unknown',[],[]),
+ ('uniswap','Uniswap Info','defi','https://info.uniswap.org/','https://docs.uniswap.org/','unknown',[],[]),
+ ('jupiter','Jupiter','defi','https://jup.ag/','https://dev.jup.ag/','unknown',[],[]),
+ ('raydium','Raydium','defi','https://raydium.io/','https://docs.raydium.io/','unknown',[],[]),
+ ('pendle','Pendle','defi','https://app.pendle.finance/','https://docs.pendle.finance/','unknown',[],[]),
+ ('defirate','DeFi Rate','defi','https://defirate.com/','','unknown',[],[]),
+ ('alternative','Alternative.me','macro','https://alternative.me/crypto/fear-and-greed-index/','https://alternative.me/crypto/fear-and-greed-index/#api','free',['no-key','history','daily'],['sentiment']),
+ ('fred','FRED','macro','https://fred.stlouisfed.org/','https://fred.stlouisfed.org/docs/api/fred/','free',['key','history','per-user-key'],[]),
+ ('ecb','ECB Data Portal','macro','https://data.ecb.europa.eu/','https://data.ecb.europa.eu/help/api/overview','free',['no-key','history'],[]),
+]
+
+GUIDES = {
+ 'basis': ('Bybit perpetual closing price minus matching spot closing price, divided by spot price, expressed as a percentage.',
+           'A modest premium with sustained spot participation can accompany demand for leveraged exposure.',
+           'A large positive premium can flag expensive perpetuals; a discount can accompany stress. Neither is a guaranteed reversal.',
+           'Only identical candle timestamps are compared. This is price basis, not funding, annualized yield or the volume ratio.'),
+ 'buyshare': ('Reported buy volume divided by total volume from Coinalyze OHLCV, expressed from 0 to 100.',
+              'A rising buy-volume share can provide participation context when price confirms.',
+              'A high share without price progress may indicate absorption. It is not a probability of a price increase.',
+              'Requires a free Coinalyze API key and a market exposing buy/sell volume. Provider classification and coverage matter; changes are percentage points.'),
+ 'price': ('Closing price of the selected Bybit linear perpetual, not a global spot index.',
+           'Higher highs with sustained participation can support an upward-trend interpretation.',
+           'Lower lows or failed breakouts can indicate weakness; price alone does not identify crowded leverage.',
+           'Compare with OI, funding and flow. These are exchange-specific closes, including the developing last bar.'),
+ 'oi': ('Open interest measures outstanding contracts, not traded volume or the number of bullish traders.',
+        'Price and OI rising together can suggest new participation supporting a move.',
+        'Rising OI during falling prices can accompany bearish positioning; falling OI can reflect either long or short unwinds.',
+        'Every contract has a long and a short. OI is not a direction signal by itself; displayed units and calculation methods may differ across sites.'),
+ 'funding': ('Periodic payments between perpetual longs and shorts. Positive funding generally means longs pay shorts; negative means the reverse.',
+             'Moderate funding alongside a sustained price move may be less crowded than an extreme reading.',
+             'Very positive funding can signal expensive, crowded longs; very negative funding can signal crowded shorts and squeeze risk.',
+             'Use price and OI for context. Funding events have instrument-specific intervals; this is not an annualized rate.'),
+ 'longshort': ('Number of accounts classified long divided by accounts classified short on Bybit.',
+               'A change in positioning can help explain a move when confirmed by price and OI.',
+               'An extreme ratio can flag crowding, not a guaranteed reversal. A few large positions can outweigh many small accounts.',
+               'Above 1 means more long accounts; below 1 means more short accounts. It does not measure dollar exposure.'),
+ 'spotperp': ('Bybit spot quote turnover divided by perpetual quote turnover at matching candle times.',
+              'A rising ratio during a price advance may indicate greater spot participation relative to derivatives.',
+              'A low ratio during a sharp move can suggest derivative-heavy activity, but does not prove unsustainable leverage.',
+              'This is a volume ratio, not signed buying pressure. Both numerator and denominator contain buys and sells.'),
+ 'cvd': ('Cumulative reported aggressive buy volume minus aggressive sell volume, starting at the first available observation.',
+         'Price rising with CVD rising can confirm aggressive buying. Price holding while CVD falls may indicate absorption.',
+         'Price rising while CVD stalls or falls can flag a divergence worth investigating, not an automatic short.',
+         'Only supported Bybit trades reported by Coinalyze are included. Coverage, reset point and volume units affect comparisons.'),
+ 'liquidations': ('Forced closure volume, separated into liquidated longs and liquidated shorts.',
+                  'A liquidation spike followed by price stabilization can be consistent with leverage being cleared.',
+                  'Repeated spikes with continued adverse price movement can indicate an ongoing cascade.',
+                  'Long liquidations are forced selling; short liquidations are forced buying. A spike alone does not identify the end of a move.'),
+ 'stablecoins': ('Global circulating USD value of tracked stablecoins from DefiLlama.',
+                 'An expanding supply can increase potential crypto-market liquidity over longer horizons.',
+                 'Contraction or redemption waves may reduce liquidity; a depeg can change USD value without changing token count.',
+                 'Supply is not the same as exchange inflows or immediate buying demand. Global daily data applies to both BTC and ETH views.'),
+ 'iv': ('Deribit volatility index reflects option-implied uncertainty, not whether price will rise or fall.',
+        'Lower or declining IV can indicate less expected turbulence, but does not make a trade safe.',
+        'High or rising IV signals larger expected moves and potentially higher option premiums, in either direction.',
+        'This is an index, not options skew. Four-hour observations use complete hourly UTC buckets.'),
+ 'sentiment': ('Alternative.me daily Fear & Greed index: 0 is extreme fear and 100 is extreme greed.',
+               'An extreme fear reading followed by stabilization may be useful contrarian context.',
+               'Extreme greed can flag complacency; extreme fear can also persist throughout a severe downtrend.',
+               'No level guarantees a reversal. This is a broad, Bitcoin-focused composite, not an ETH-specific signal.'),
+ 'netflows': ('Net transfers into versus out of labelled exchange wallets; definitions depend on the provider.',
+             'Outflows can be consistent with coins moving to custody, potentially reducing exchange sell-side inventory.',
+             'Inflows may increase available sell-side inventory, but can also be collateral or internal transfers.',
+             'External charts only. Wallet labels and exchange-internal movements make interpretations uncertain.'),
+ 'mvrv': ('MVRV Z-Score compares market valuation and realized valuation using a standardized deviation.',
+         'Historically low readings are sometimes studied as long-horizon undervaluation context.',
+         'Historically high readings can indicate elevated valuation, not the timing of a market top.',
+         'External charts only. Cycle thresholds and provider methodologies vary; unsuitable as a stand-alone intraday trigger.'),
+ 'skew': ('Difference in option-implied volatility across strikes or put/call wings, according to the provider definition.',
+         'Changes can reveal shifting demand for upside versus downside protection.',
+         'A strong preference for downside protection can reflect hedging stress rather than a certain decline.',
+         'External charts only. Check tenor, delta and sign convention before comparing providers.'),
+ 'macro': ('Individual monetary, liquidity and economic series; there is no single universal global-liquidity measure.',
+          'Easier financial conditions may support risk appetite over broader horizons.',
+          'Tighter conditions can pressure risk assets, but transmission is delayed and asset-specific.',
+          'External charts only. Release delays, revisions, currency conversion and publication dates matter.'),
+}
+
+
+CONTEXT_METRICS = {'btcd','ethd','btcethd','usdtd','totalcap','exbtccap','exbtcethcap'}
+CONTEXT_ALIASES = {'btcd':['BTC.D','Bitcoin dominance'],'ethd':['ETH.D','Ethereum dominance'],
+                   'btcethd':['top 2 dominance','top2 dominance','BTC + ETH'],
+                   'usdtd':['USDT.D'],'totalcap':['TOTAL'],'exbtccap':['TOTAL2'],
+                   'exbtcethcap':['TOTAL3']}
+for _metric in CONTEXT_METRICS:
+    GUIDES[_metric] = (
+        'CoinGecko global market capitalization'+(' share. BTC + ETH is their combined share, not a dynamically changing top-two basket.' if _metric.endswith('d') else ', in USD. Exclusion series subtract the named coins only.'),
+        'Compare concentration in Bitcoin and Ethereum with broader crypto participation.',
+        'Dominance can rise while prices fall. Stablecoins, wrapped assets and provider coverage affect the denominator.',
+        'Current global observations are collected daily from now on; no free historical backfill is claimed. This is not an exact replica of TradingView CRYPTOCAP indices. Historical comparison charts are linked separately.')
+
+
+def chart_link(metric, symbol='BTCUSDT'):
+    asset = 'ETH' if symbol == 'ETHUSDT' else 'BTC'
+    if metric == 'price': return 'https://www.bybit.com/trade/usdt/' + asset + 'USDT'
+    if metric in ('oi','funding','longshort','spotperp','basis'): return 'https://www.bybit.com/en/markets/contractData/'
+    if metric == 'stablecoins': return 'https://defillama.com/stablecoins'
+    if metric == 'iv': return 'https://www.deribit.com/statistics/' + asset + '/volatility-index'
+    if metric in CONTEXT_METRICS: return 'https://www.coingecko.com/en/global-charts'
+    source = next(row[3] for row in METRICS if row[0] == metric)
+    return next(row[3] for row in SOURCES if row[0] == source)
+
+
+def catalog(coinalyze_enabled=False):
+    metrics = [{'id':i,'name':name,'unit':unit,'source':source,
+                'available':native or source=='coinalyze' and coinalyze_enabled,
+                'collectFromNow':i in CONTEXT_METRICS,
+                'aliases':CONTEXT_ALIASES.get(i,[]),
+                'integration':'public' if native else 'api-key' if source=='coinalyze' else 'external',
+                'keyEnvironmentVariable':'COINALYZE_API_KEY' if source=='coinalyze' else None,
+                'reason': '' if native else 'Free API key required' if source=='coinalyze' else 'External charts only; data integration not validated',
+                'sourceName':next(row[1] for row in SOURCES if row[0]==source),
+                'chartUrl':chart_link(i),
+                'guide':dict(zip(('description','constructive','risk','caveat'),GUIDES[i]))}
+               for i,name,unit,source,native in METRICS]
+    return {'groups':[{'id':i,'name':name} for i,name in GROUPS], 'metrics':metrics,
+            'sources':[{'id':i,'name':name,'group':group,'chartUrl':url,'docsUrl':docs,
+                        'access':access,'capabilities':caps,'metrics':integrated,
+                        'note':'Access and redistribution terms need review' if access=='unknown' else
+                               'Library/tooling, not a free market-data feed' if access in ('library','opensource') else
+                               'Free API covers selected datasets, not every chart on the website'}
+                       for i,name,group,url,docs,access,caps,integrated in SOURCES]}

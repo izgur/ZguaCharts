@@ -22,7 +22,15 @@ class StorageUnavailable(RuntimeError):
     """
 
 
+def local_storage_only():
+    if has_app_context() and "ZGUA_LOCAL_ONLY" in current_app.config:
+        return str(current_app.config["ZGUA_LOCAL_ONLY"]) == "1"
+    return os.environ.get("ZGUA_LOCAL_ONLY") == "1"
+
+
 def setting(name, default=None):
+    if local_storage_only() and name in ("DATABASE_URL", "DATABASE_URL_UNPOOLED"):
+        return None
     if has_app_context() and name in current_app.config:
         return current_app.config[name]
     if name == "DATABASE_URL" and has_app_context() and current_app.config.get("ACCOUNT_DATABASE"):
@@ -70,6 +78,8 @@ class PostgresConnection:
 
 
 def _pool(url):
+    if local_storage_only():
+        raise StorageUnavailable("PostgreSQL is disabled in local-only development mode")
     from psycopg2.pool import ThreadedConnectionPool
     # Construct only on checkout in the worker, never during module import.
     key = (os.getpid(), url)
@@ -99,6 +109,8 @@ def _release(pool, connection, discard=False):
 
 
 def _checkout(url):
+    if local_storage_only():
+        raise StorageUnavailable("PostgreSQL is disabled in local-only development mode")
     from psycopg2 import InterfaceError, OperationalError
     from psycopg2.pool import PoolError
     deadline = time.monotonic() + POOL_WAIT_TIMEOUT

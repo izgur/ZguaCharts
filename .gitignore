@@ -31,3 +31,10 @@ zguacharts-local-commits.txt
 .env.*
 !.env.example
 .neon/
+
+# Local temporary databases and fixture directories
+/tmp*/
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
