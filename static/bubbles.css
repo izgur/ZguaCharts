@@ -1,0 +1,18 @@
+#market-bubbles[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden;background:#101213;padding:8px 12px;gap:6px}
+#market-bubbles>.bubbles-toolbar{height:auto;min-height:42px;display:flex;justify-content:flex-start;flex-wrap:wrap;gap:8px;border-bottom:1px solid #30383d;padding-bottom:8px}
+#market-bubbles h2{font-size:15px;margin-right:10px}
+.bubbles-toolbar label{display:flex;align-items:center;gap:5px;font-size:11px;color:#a0b0b9}
+.bubbles-toolbar select{padding:5px 7px;font-size:12px;height:32px}
+#bubble-periods{display:flex;gap:3px}
+#bubble-periods button{height:32px;min-width:36px;padding:5px 8px;border-color:transparent;background:transparent;text-transform:uppercase}
+#bubble-periods button[aria-pressed=true]{background:#c84b58;border-color:#e77b85;color:white}
+.bubble-extra-period{margin-right:4px}
+.bubble-search{margin-left:auto;position:relative;min-width:120px;flex:1;max-width:230px}
+.bubble-search input{width:100%;min-width:0;padding:6px 8px 6px 29px;height:32px}
+.bubble-search svg{position:absolute;left:8px;color:#a0b0b9}
+#bubbles-close{width:32px;height:32px;padding:5px}
+#bubbles-status{font-size:10px;min-height:15px;overflow-wrap:anywhere}
+#market-bubbles .bubble-stage{height:auto;min-height:0;overflow:hidden}
+#market-bubbles .bubble-accessible{max-height:130px;overflow:auto}
+.bubble-accessible a[aria-disabled=true]{opacity:.5;cursor:default}
+@media(max-width:700px){#market-bubbles>.bubbles-toolbar{height:auto;gap:5px}#market-bubbles h2{font-size:13px}#bubble-periods{order:2;flex:1}#bubble-periods button{padding:4px;min-width:30px}.bubbles-toolbar label{font-size:10px}.bubble-search{max-width:none;flex-basis:125px}#bubbles-close{margin-left:auto}.bubble-extra-period{order:2}.bubbles-toolbar label:has(#bubble-size){order:3}.bubbles-toolbar label:has(#bubble-ranks){order:3}}

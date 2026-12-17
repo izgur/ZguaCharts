@@ -52,7 +52,7 @@ INDICATOR_DEFAULTS = {
     "atr": {"length": 14}, "supertrend": {"length": 10, "multiplier": 3},
     "stochrsi": {"rsi": 14, "stochastic": 14, "k": 3, "d": 3, "upper": 80, "middle": 50, "lower": 20},
     "volume": {"length": 20},
-    "cipherb": {"channel": 10, "average": 21, "signal": 4, "volume": 20, "flow": 8, "rsi": 14},
+    "cipherb": {"channel": 10, "average": 21, "signal": 4, "volume": 20, "flow": 8, "rsi": 14,"divergences":1,"hidden_divergences":0,"div_left":3,"div_right":3,"div_min_bars":5,"div_max_bars":80},
 }
 for _key, _study in CATALOG.items():
     INDICATOR_LABELS[_key] = _study["label"]
@@ -68,6 +68,14 @@ def parameter_schema(key):
              "step": 0.1 if name in ("deviation", "multiplier") else 1}
             for name, value in INDICATOR_DEFAULTS[key].items()]
     for field in fields:
+        if key=='market_structure':
+            if field['name'] in ('internal','swing','equal_levels','sweeps','liquidity'): field.update(min=0,max=1,step=1,type='boolean')
+            elif field['name']=='equal_atr': field.update(min=0,max=2,step=.01)
+            elif field['name']=='max_events': field.update(min=1,max=150,step=1)
+            else: field.update(min=1,max=100,step=1)
+        if key=='cipherb':
+            if field['name'] in ('divergences','hidden_divergences'): field.update(min=0,max=1,step=1,type='boolean')
+            elif field['name'].startswith('div_'): field.update(min=1,max=200,step=1)
         if key == "zgua":
             if field["name"] in ("draw_lines", "engulfing", "sweep") or field["name"].endswith(("_enabled", "_bullish", "_bearish")):
                 field.update(min=0, max=1, step=1, type="boolean")
@@ -116,6 +124,8 @@ def normalize_indicator_settings(settings):
             raise ValueError("SAR start must not exceed maximum acceleration")
         if key == "zgua" and values["min_bars"] > values["max_bars"]:
             raise ValueError("Zgua minimum pivot distance must not exceed maximum")
+        if key=='cipherb' and values['div_min_bars']>values['div_max_bars']:
+            raise ValueError('Cipher divergence minimum distance must not exceed maximum')
         result[key] = values
     return result
 
@@ -231,14 +241,17 @@ def build_indicator_payload(
     if "cipherb" in requested_set:
         p = settings["cipherb"]
         wt1, wt2, money_flow, rsi_line = cipher_b_style(df, p["channel"], p["average"], p["signal"], p["volume"], p["flow"], p["rsi"])
-        cipher_signal = cipher_b_signal(wt1, wt2, money_flow, rsi_line)
         cipher_markers = cipher_b_markers(df, wt1, wt2)
+        from chart_structure import cipher_divergences, cipher_context
+        divergence_series=cipher_divergences(df,wt1,p)
+        cipher_signal = cipher_context(df,wt1,wt2,money_flow,rsi_line,divergence_series)
         panes.append(
             {
                 "id": "cipherb",
-                "title": f"Cipher B-style Oscillator - {cipher_signal['action']}",
+                "title": f"Cipher B-style | {'Wait' if cipher_signal['action'].startswith('Wait') else 'Review'} | Bull {cipher_signal['bullish']} / Bear {cipher_signal['bearish']} (0-100)",
                 "signal": cipher_signal,
                 "markers": cipher_markers,
+                "markerSeriesName": "WaveTrend",
                 "legend": cipher_b_legend(),
                 "series": [
                     guide_line("Extreme high 60", df, 60, "#ff5c7a"),
@@ -250,6 +263,7 @@ def build_indicator_payload(
                     line_series("WaveTrend", timed(wt1, df), "#4dabf7", warmup=p["channel"] + p["average"] - 3),
                     line_series("WT signal", timed(wt2, df), "#f5b84b", warmup=p["channel"] + p["average"] + p["signal"] - 3),
                     line_series("RSI scaled", timed(rsi_line, df), "#b197fc", warmup=p["rsi"]),
+                    *divergence_series,
                 ],
             }
         )
@@ -275,7 +289,7 @@ def build_indicator_payload(
             values = timed(item["values"], df)
             output = histogram_series(item["name"], values) if item["type"] == "histogram" else line_series(item["name"], values, item["color"])
             output.update(indicatorId=key, guide=item.get("guide", False))
-            for field in ("offset", "cloud", "pointOnly", "segments", "events", "markerGroup"):
+            for field in ("offset", "cloud", "pointOnly", "segments", "events", "markerGroup", "lineStyle"):
                 if field in item: output[field] = item[field]
             if item.get("colors") is not None:
                 for point, color in zip(output["data"], item["colors"]):
@@ -476,65 +490,47 @@ def last_valid(series: pd.Series):
 
 def cipher_b_markers(df: pd.DataFrame, wt1: pd.Series, wt2: pd.Series) -> list[dict]:
     markers = []
-    for index in range(1, len(df)):
+    last_marker = -10
+    recovery_armed = rollover_armed = True
+    for index in range(1, len(df)-1):
         previous_diff = wt1.iloc[index - 1] - wt2.iloc[index - 1]
         current_diff = wt1.iloc[index] - wt2.iloc[index]
         if pd.isna(previous_diff) or pd.isna(current_diff):
             continue
-        if previous_diff <= 0 < current_diff:
+        if wt1.iloc[index]>=0:recovery_armed=True
+        if wt1.iloc[index]<=0:rollover_armed=True
+        if index-last_marker<5:continue
+        if recovery_armed and previous_diff <= 0 < current_diff and min(wt1.iloc[index-1],wt1.iloc[index]) <= -40:
             markers.append({
-                "time": int(df["time"].iloc[index]),
+                "time": int(df["time"].iloc[index+1]),
                 "position": "belowBar",
                 "color": "#12b886",
                 "shape": "arrowUp",
-                "text": "",
-                "label": "WT LONG",
+                "text": "Recovery",
+                "size": 1.5,
+                "label": "Confirmed WT recovery from lower zone",
             })
-        elif previous_diff >= 0 > current_diff:
+            last_marker=index
+            recovery_armed=False
+        elif rollover_armed and previous_diff >= 0 > current_diff and max(wt1.iloc[index-1],wt1.iloc[index]) >= 40:
             markers.append({
-                "time": int(df["time"].iloc[index]),
+                "time": int(df["time"].iloc[index+1]),
                 "position": "aboveBar",
                 "color": "#ff5c7a",
                 "shape": "arrowDown",
-                "text": "",
-                "label": "WT SHORT",
+                "text": "Rollover",
+                "size": 1.5,
+                "label": "Confirmed WT rollover from upper zone",
             })
+            last_marker=index
+            rollover_armed=False
 
-    swing_window = 8
-    for index in range(swing_window * 2, len(df)):
-        prior_slice = slice(index - swing_window * 2, index - swing_window)
-        recent_slice = slice(index - swing_window, index)
-        prior_price_low = df["low"].iloc[prior_slice].min()
-        recent_price_low = df["low"].iloc[recent_slice].min()
-        prior_wt_low = wt1.iloc[prior_slice].min()
-        recent_wt_low = wt1.iloc[recent_slice].min()
-        prior_price_high = df["high"].iloc[prior_slice].max()
-        recent_price_high = df["high"].iloc[recent_slice].max()
-        prior_wt_high = wt1.iloc[prior_slice].max()
-        recent_wt_high = wt1.iloc[recent_slice].max()
-        if recent_price_low < prior_price_low and recent_wt_low > prior_wt_low:
-            markers.append({
-                "time": int(df["time"].iloc[index]),
-                "position": "belowBar",
-                "color": "#69db7c",
-                "shape": "circle",
-                "text": "",
-                "label": "Bull div",
-            })
-        if recent_price_high > prior_price_high and recent_wt_high < prior_wt_high:
-            markers.append({
-                "time": int(df["time"].iloc[index]),
-                "position": "aboveBar",
-                "color": "#ffa8b6",
-                "shape": "circle",
-                "text": "",
-                "label": "Bear div",
-            })
     return markers[-40:]
 
 
 def cipher_b_legend() -> dict:
     return {
+        "summary": "Original Cipher B-style oscillator, not an exact VMC/Market Cipher replica. Closed-bar confluence is not win probability or an entry/exit instruction.",
         "lines": [
             {"name": "WaveTrend", "color": "#4dabf7", "meaning": "Primary momentum oscillator."},
             {"name": "WT signal", "color": "#f5b84b", "meaning": "Smoothed trigger line; crosses can mark momentum shifts."},
@@ -549,8 +545,9 @@ def cipher_b_legend() -> dict:
             {"zone": "Very bullish", "value": "> +60", "meaning": "Strong upside momentum; watch overbought risk."},
         ],
         "signals": [
-            {"name": "Crosses", "meaning": "WaveTrend crossing above signal supports LONG; crossing below supports SHORT."},
-            {"name": "Divergences", "meaning": "Price lower low with oscillator higher low is bullish; price higher high with oscillator lower high is bearish."},
+            {"name": "Recovery / Rollover", "meaning": "Closed WT cross from below -40 / above +40; arrows at next opening, spaced at least five bars. Same-side arrows re-arm only after WT returns through zero, reducing repeated alerts within one extreme episode. Review context, not automatic entry/exit."},
+            {"name": "Divergences", "meaning": "Green/red lines join actual confirmed WT pivots with price lower low / higher high and opposing WT progress. The nearest qualifying reference within the configured bar window is used, skipping micro-pivots that are too close. Circle marks later confirmation; dotted lines are optional hidden divergences. Historical connecting lines were not known at the first pivot."},
+            {"name": "Confluence 0-100", "meaning": "WT alignment 25, estimated flow 20, RSI 15, recent divergence 25, fresh extreme cross 15. Correlated heuristic evidence, not calibrated probability."},
             {"name": "Momentum changes", "meaning": "WaveTrend slope and money-flow direction show whether pressure is accelerating or fading."},
             {"name": "OB/OS zones", "meaning": "Zones near +/-53 and +/-60 highlight stretched conditions."},
         ],

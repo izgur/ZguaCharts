@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), vm = require("node:vm");
-const { styles, seriesData, changes, sidebarWidth, replacePreservingScroll } = require("../static/chart-presentation.js");
+const { styles, seriesData, changes, refreshPrice, sidebarWidth, replacePreservingScroll } = require("../static/chart-presentation.js");
 const candles = Array.from({ length: 26 }, (_, i) => ({ time: i * 3600, open: 99 + i, high: 103 + i, low: 97 + i, close: 100 + i, volume: 10 }));
 const original = JSON.stringify(candles);
 for (const [id] of styles) {
@@ -15,8 +15,15 @@ assert.equal(seriesData(candles, "heikin")[1].open, (99.5 + 99.75) / 2);
 assert.equal(seriesData(candles, "columns")[0].color, "#12b886");
 const result = changes(candles);
 assert.equal(result.change1h.value, 1);
+assert.equal(result.change4h.value, 4);
+assert.equal(refreshPrice(result,130).change4h.reference,result.change4h.reference);
 assert.equal(result.change24h.value, 24);
 assert.equal(result.change24h.percent, 24 / 101 * 100);
+const tick = refreshPrice(result, 130);
+assert.equal(tick.change24h.reference, 101);
+assert.equal(tick.change24h.percent, 29 / 101 * 100);
+assert.equal(refreshPrice({...result,...tick}, 135).change24h.reference, 101, 'Live ticks must retain the historical reference');
+assert.equal(refreshPrice({}, 130).change24h, undefined, 'No fabricated change when reference history is missing');
 assert.equal(changes(candles.slice(-10)).change24h, null, "Do not fabricate missing 24h history");
 assert.equal(changes([]).change1h, null);
 assert.equal(changes([{ time: 0, close: 10 }, { time: 86400, close: 11 }]).change1h, null, "Daily candles cannot supply a 1h change");

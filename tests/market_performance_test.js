@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const {calculate}=require('../static/market-performance.js');
+const end=Date.UTC(2026,9,14)/1000;
+const rows=Array.from({length:1900},(_,i)=>({time:end-(1899-i)*86400,value:100+i}));
+const results=calculate(rows);
+assert.equal(results.length,9);assert(results.every(row=>row.value!==null));
+assert(Math.abs(results[0].value-(1999/1998-1)*100)<1e-10);
+assert.equal(calculate(rows.slice(-2))[1].value,null,'No invented three-day history');
+assert.equal(calculate([{time:end-86400,value:0},{time:end,value:1}])[0].value,null,'Zero denominator is not a return');
+assert.equal(calculate([{time:end-86400,value:-1},{time:end,value:1}],'pp')[0].value,2);
+const leap=[{time:Date.UTC(2024,1,29)/1000,value:10},{time:Date.UTC(2024,2,31)/1000,value:20}];
+assert.equal(calculate(leap)[4].value,100,'Calendar month subtraction clamps leap-month end');
+assert.equal(calculate([{time:end-86400*5,value:10},{time:end,value:20}])[0].value,null,'Do not bridge long daily-history gaps');
+console.log('Performance windows, calendar months, missing history, gap safety and percentage-point changes passed.');

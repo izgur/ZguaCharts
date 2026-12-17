@@ -4,28 +4,27 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ZguaCharts</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}?v=20261008-library-refresh-1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}?v=20261017-layout-header-1"><link rel="stylesheet" href="/static/market-performance.css?v=20261014-1">
+    <link rel="stylesheet" href="/static/btc-context-workspace.css">
   </head>
   <body data-page="charts">
     <header class="topbar">
-      <a class="brand" href="/charts" data-route="charts">
-        <span class="brand-z" aria-label="ZguaCharts">Z</span>
-      </a>
       <div id="active-chart-toolbar" class="active-chart-toolbar" aria-label="Active chart controls"></div>
-      <details class="page-menu"><summary><span id="current-page-label">Charts</span><i data-lucide="chevron-down"></i></summary>
+      <details class="page-menu brand-menu"><summary class="brand" aria-label="ZguaCharts menu" title="ZguaCharts menu"><span class="brand-z">Z</span><span id="current-page-label" hidden>Charts</span></summary>
       <nav class="app-nav" aria-label="Main navigation">
-        <a href="/charts" data-route="charts">Charts</a>
-        <a href="/dashboard" data-route="dashboard">Dashboard</a>
-        <a href="/research" data-route="research">Research</a>
-        <a href="/backtest" data-route="backtest">Backtest</a>
-        <a href="/good-people" data-route="good-people">Strategy Lab</a>
-        <a href="/ops" data-route="ops">Ops</a>
-        <a href="/settings" data-route="settings">Settings</a>
+        <strong>ZguaCharts</strong>
+        {% set chart_navigation = true %}{% include '_public-navigation.html' %}
+        <details class="main-community-menu"><summary><i data-lucide="users-round"></i>Community</summary><div><a href="/community/market-data">Market Data</a><a href="/community/library/indicators">Indicators</a><a href="/community/library/patterns">Patterns</a></div></details>
+        <button id="donate-button" type="button" title="Support ZguaCharts"><i data-lucide="heart"></i><span>Donate</span></button>
+        <a class="tactic-navigation" href="/strategy-dashboard" data-route="dashboard">Strategy Dashboard</a>
+        <a class="tactic-navigation" href="/research" data-route="research">Research</a>
+        <a class="tactic-navigation" href="/backtest" data-route="backtest">Backtest</a>
+        <a class="tactic-navigation" href="/good-people" data-route="good-people">Strategy Lab</a>
+        <a class="tactic-navigation" href="/ops" data-route="ops">Ops</a>
+        <a class="tactic-navigation" href="/settings" data-route="settings">Settings</a>
       </nav>
       </details>
-      <details class="community-menu"><summary title="Community" aria-label="Community"><i data-lucide="users-round"></i></summary><nav aria-label="Community library"><strong>Library</strong><a href="/community/library/indicators">Indicators</a><a href="/community/library/patterns">Patterns</a></nav></details>
       <button id="account-button" class="account-button" type="button" aria-label="Account" title="Sign in or register"><i data-lucide="circle-user-round"></i></button>
-      <button id="donate-button" type="button" title="Support ZguaCharts"><i data-lucide="heart"></i><span>Donate</span></button>
       <details id="layout-menu" class="layout-menu"><summary title="Layouts"><i data-lucide="save"></i><span id="layout-name">Layout</span><i data-lucide="chevron-down"></i></summary>
         <div class="layout-actions">
           <button id="layout-save" type="button"><i data-lucide="save"></i>Save layout</button>
@@ -37,6 +36,7 @@
           <div id="saved-layouts"></div><small id="layout-save-status" role="status">Local layout storage</small>
         </div>
       </details>
+      <button id="chart-sidebar-toggle" type="button" title="Open sidebar" aria-label="Open sidebar" aria-controls="chart-right-sidebar" aria-expanded="false"><i data-lucide="panel-right"></i></button>
       <label class="count-control header-count-control">
         <i data-lucide="panels-top-left"></i>
         <select id="chart-count" aria-label="Chart layout" title="Number of charts">
@@ -189,9 +189,9 @@
       </section>
 
       <section id="charts-page" class="route-page charts-page" data-page="charts">
-        <div class="charts-workspace">
+        <div class="charts-workspace sidebar-closed">
           <main id="chart-grid" class="chart-grid layout-4" aria-live="polite"></main>
-          <aside class="right-sidebar">
+          <aside id="chart-right-sidebar" class="right-sidebar" hidden>
             <details id="watchlist-section" class="sidebar-section" open>
               <summary><span class="sidebar-title"><span class="star-icon">★</span> Watchlist</span><button id="watchlist-add-current" type="button" title="Add current symbol to list" aria-label="Add current symbol to list"><i data-lucide="plus"></i></button></summary>
               <div class="watchlist-actions">
@@ -201,6 +201,7 @@
               <div id="watchlist-catalog-status" role="status"></div>
               <div id="watchlist-content" class="sidebar-placeholder">Loading watchlist...</div>
             </details>
+            <details id="chart-alerts-section" class="sidebar-section" open><summary><span class="sidebar-title"><i data-lucide="bell"></i>Alerts</span></summary><div id="chart-alerts-content" class="alert-sidebar"></div></details>
             <details id="current-strategy-section" class="sidebar-section" open>
               <summary><span id="current-strategy-title" class="sidebar-title">Current Strategy</span></summary>
               <div id="current-strategy-content" class="sidebar-placeholder">Select a chart strategy to view its trades.</div>
@@ -209,6 +210,7 @@
               <summary><span class="sidebar-title">Active Signals</span></summary>
               <div id="active-signals-list" class="sidebar-placeholder">Signals render from `/api/signals`; no frontend scoring.</div>
             </details>
+            <details id="chart-performance-section" class="sidebar-section" open><summary><span class="sidebar-title">Performance</span><button id="chart-performance-refresh" type="button" title="Refresh performance" aria-label="Refresh performance"><i data-lucide="refresh-cw"></i></button></summary><div id="chart-performance-content"><span id="chart-performance-context"></span><div id="chart-performance-grid"></div><p class="performance-note" id="chart-performance-status" role="status"></p></div></details>
           </aside>
         </div>
 
@@ -1347,14 +1349,17 @@
                 <div class="indicator-list"></div>
               </div>
             </div>
-            <button class="alert-button header-tool" type="button" title="Create alert" aria-label="Create alert"><i data-lucide="bell-plus"></i><span>Alert</span></button>
             <button class="replay-button header-tool" type="button" title="Bar replay" aria-label="Bar replay"><i data-lucide="rewind"></i><span>Replay</span></button>
           </div>
           <div class="pane-right">
             <div class="signal-badge neutral" hidden aria-hidden="true">NEUTRAL</div>
+            <details class="tactic-menu"><summary title="Tactic and timeframe bias"><span class="tactic-menu-name">Tactic</span><i data-lucide="chevron-down"></i></summary><div class="tactic-panel">
             <select class="preset-select" aria-label="Chart signal strategy"></select>
             <button class="tactic-source-button header-tool" type="button" title="Tactic source / My tactics" aria-label="Tactic source / My tactics"><i data-lucide="code-2"></i></button>
             <button class="tactic-visibility-button header-tool" type="button" aria-label="Hide tactic signals" aria-pressed="true" title="Hide tactic signals"><i data-lucide="eye"></i></button>
+            <section class="tactic-description" aria-label="Tactic details"></section>
+            <p class="tactic-upgrade-note">Tactic creation and other tactics are available for upgraded accounts.</p>
+            </div></details>
             <div class="ticker neutral">
               <span class="ticker-symbol">--</span>
               <strong class="ticker-price">Loading</strong>
@@ -1366,10 +1371,10 @@
             <button class="chart-context" type="button" title="Select chart"></button>
             <div class="chart"></div>
             <div class="chart-corner-controls">
-              <button class="chart-scale-toggle" type="button" aria-label="Logarithmic scale" aria-pressed="false" title="Toggle logarithmic price scale">L</button>
-              <button class="chart-now-button" type="button" aria-label="Latest candle" title="Jump to latest candle">N</button>
-              <button class="chart-auto-button" type="button" aria-label="Fit data" title="Fit data to screen">A</button>
-              <button class="chart-fullscreen-button" type="button" aria-label="Focus chart" aria-pressed="false" title="Fullscreen chart and indicators">F</button>
+              <button class="chart-scale-toggle" type="button" aria-label="Logarithmic scale" aria-pressed="false" title="Toggle logarithmic price scale">Log</button>
+              <button class="chart-now-button" type="button" aria-label="Latest candle" title="Jump to latest candle"><i data-lucide="skip-forward"></i></button>
+              <button class="chart-auto-button" type="button" aria-label="Fit data" title="Fit all loaded candles and indicators">Fit</button>
+              <button class="chart-fullscreen-button" type="button" aria-label="Fullscreen chart" aria-pressed="false" title="Fullscreen chart and indicators"><i data-lucide="maximize-2"></i></button>
             </div>
           </div>
           <div class="indicator-panes"></div>
@@ -1418,10 +1423,10 @@
     </script>
     <script src="{{ url_for('static', filename='lucide.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='chart-drawings.js') }}?v=20261013-overlay-visibility-1" defer></script>
-    <script src="{{ url_for('static', filename='chart-presentation.js') }}?v=20261004" defer></script>
+    <script src="{{ url_for('static', filename='chart-presentation.js') }}?v=20261017-watch-live-1" defer></script>
     <script src="{{ url_for('static', filename='symbol-picker.js') }}?v=20261004-exchanges-3" defer></script>
     <script src="{{ url_for('static', filename='chart-workspace.js') }}?v=20261013-production-1" defer></script>
-    <script src="{{ url_for('static', filename='chart-accounts.js') }}?v=20261013-production-1" defer></script>
+    <script src="{{ url_for('static', filename='chart-accounts.js') }}?v=20261017-loading-rollback-2" defer></script>
     <script src="{{ url_for('static', filename='donations.js') }}?v=20261011" defer></script>
     <script src="{{ url_for('static', filename='custom-indicators.js') }}?v=20261009-zgua-1" defer></script>
     <script src="{{ url_for('static', filename='custom-tactics.js') }}?v=20261008-exit-research-1" defer></script>
@@ -1431,7 +1436,10 @@
     <script src="{{ url_for('static', filename='study-clouds.js') }}?v=20261007-1" defer></script>
     <script src="{{ url_for('static', filename='second-candles.js') }}?v=20261008-1" defer></script>
     <script src="{{ url_for('static', filename='entry-readiness.js') }}?v=20261008-market-bias-1" defer></script>
-    <script src="{{ url_for('static', filename='app.js') }}?v=20261013-overlay-visibility-1" defer></script>
+    <script src="/static/market-performance.js?v=20261016-1" defer></script><script src="/static/chart-performance.js?v=20261016-1" defer></script>
+    <script src="/static/chart-local-time.js?v=20261015-1" defer></script>
+    <script src="/static/btc-context-workspace.js" defer></script>
+    <script src="{{ url_for('static', filename='app.js') }}?v=20261018-log-range-2" defer></script>
     <script src="{{ url_for('static', filename='sidebar-settings.js') }}?v=20261008-library-1" defer></script>
   </body>
 </html>

@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 $runtimePath = Join-Path $repo "config\local\alert-worker-runtime.json"
-$pythonPath = (Get-Command python -ErrorAction Stop).Source
+$pythonPath = Join-Path $repo ".venv-production\Scripts\python.exe"
+if (!(Test-Path -LiteralPath $pythonPath)) { throw "Project Python runtime missing." }
 $mutex = New-Object System.Threading.Mutex($false, "Local\ZguaChartsAlertWorker")
 try {
     if (-not $mutex.WaitOne(10000)) { throw "Alert launcher busy" }

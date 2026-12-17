@@ -18,3 +18,11 @@ const closed=result.tradeList.filter(t=>t.exitTime<candles[599].time&&!/end of d
 const forming=engine.run({...options,asOf:candles.at(-1).time+100});assert.equal(forming.diagnostics.candlesLoaded,799);
 const partial=engine.run({...options,executionCandles:execution.slice(-12)});assert.equal(partial.tradeList.length,0);assert.ok(partial.diagnostics.blockerCounts.executionCoverageMissing>0);
 console.log('FreshV3 CLI benchmark routing, missing-input errors, closed-bar handling, nonzero entries, costs and prefix stability passed.');
+const fourHour=candles.map((bar,i)=>({...bar,time:startTime+i*14400}));
+const execution4h=fourHour.flatMap(bar=>Array.from({length:48},(_,i)=>({...bar,time:bar.time+i*300,open:bar.close-.01,high:bar.close+.5,low:bar.close-.5})));
+const selfOptions={strategy:'RelativeStrengthFreshV3',symbol:'BTCUSDT',interval:'4h',executionInterval:'5m',candles:fourHour,regimeCandles:fourHour,executionCandles:execution4h,asOf:fourHour.at(-1).time+14400};
+const self=engine.run(selfOptions);assert(self.tradeList.length>0,'BTC FreshV3 must not require outperforming itself');assert.equal(self.diagnostics.freshV3.benchmarkMode,'cash');
+assert.equal(engine.run({...selfOptions,strategy:'RelativeStrengthV2'}).tradeList.length,0,'Existing V2 rules are unchanged');
+assert.equal(engine.run({...selfOptions,symbol:'ETHUSDT'}).tradeList.length,0,'Other assets still require BTC outperformance');
+assert.equal(engine.run({...selfOptions,benchmarkCandles:fourHour}).tradeList.length,0,'An explicit benchmark is respected');
+console.log('BTC 4h self-benchmark regression passed; V2, altcoins and explicit benchmark behavior remain unchanged.');

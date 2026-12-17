@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const source=fs.readFileSync(require.resolve('../static/app.js'),'utf8');
+const code=source.slice(source.indexOf('function chooseRelatedChartSymbol('),source.indexOf('\nfunction renderPanes('));
+const context={};vm.createContext(context);vm.runInContext(code,context);
+const choose=context.chooseRelatedChartSymbol;
+assert.equal(choose('BTCUSDT',['BTCUSDT','ETHUSDT','SOLUSDT'],new Set(['BTCUSDT'])),'ETHUSDT');
+assert.equal(choose('BTCUSDT',['BTCUSDT','ETHUSDT','SOLUSDT'],new Set(['BTCUSDT','ETHUSDT'])),'SOLUSDT');
+assert.equal(choose('ETHBTC',['ETHBTC','SOLBTC','BTCUSDT'],new Set(['ETHBTC'])),'SOLBTC');
+assert.equal(choose('BTCEUR',['BTCEUR','ETHEUR','SOLUSDT'],new Set(['BTCEUR'])),'ETHEUR');
+assert.equal(choose('BTCUSDT',['BTCUSDT'],new Set(['BTCUSDT'])),'BTCUSDT');
+assert.equal(choose('AAPL',['AAPL','MSFT'],new Set(['AAPL'])),'MSFT');
+console.log('PASS: distinct related symbols, same quote, limited catalogues and non-crypto fallback');

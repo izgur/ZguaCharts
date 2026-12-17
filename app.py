@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 if not os.environ.get("RENDER") and os.environ.get("ZGUA_ENV") != "production" and os.environ.get('ZGUA_LOAD_DOTENV','1') != '0':
     load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
 
-from flask import Flask, g, has_request_context, jsonify, render_template, request
+from flask import Flask, g, has_request_context, jsonify, redirect, render_template, request
 
 mimetypes.add_type("application/wasm", ".wasm")
 
@@ -77,6 +77,10 @@ app.register_blueprint(chart_alerts_blueprint)
 from services.chart_accounts import blueprint as chart_accounts_blueprint
 from services import account_security
 app.register_blueprint(chart_accounts_blueprint)
+from services.market_data import blueprint as market_data_blueprint
+app.register_blueprint(market_data_blueprint)
+from services.btc_context import blueprint as btc_context_blueprint
+app.register_blueprint(btc_context_blueprint)
 
 _hosted_backtest_slot = BoundedSemaphore(1)
 
@@ -135,12 +139,12 @@ def tactic_access_guard():
                 return jsonify(error='Hosted divergence inspection supports at most 5000 candles.'),400
         if request.path.startswith('/api/chart-alerts') and not postgres_enabled():
             return jsonify(error='Hosted alerts require persistent account storage.'),503
-        public_api = ('/api/account/', '/api/chart-alerts', '/api/indicator-source', '/api/tactic-source', '/api/zgua/')
+        public_api = ('/api/account/', '/api/chart-alerts', '/api/indicator-source', '/api/tactic-source', '/api/zgua/', '/api/market-data/')
         public_paths = {'/api/config','/api/candles','/api/indicators','/api/signals','/api/signals/at',
                         '/api/backtest/run-custom','/api/backtest/strategy-metadata','/api/backtest-history'}
         if request.path.startswith('/api/') and request.path not in public_paths and not request.path.startswith(public_api + ('/api/market/instruments','/api/market/search','/api/market/binance/symbols','/api/market/bybit/symbols')):
             return jsonify(error='Local research and operator endpoints are not exposed on the hosted service.'),403
-        if request.path in ('/research','/research/paper-review','/research/paper-operator','/paper','/candidate','/learning','/ops','/settings','/analysis','/dashboard','/good-people'):
+        if request.path in ('/research','/research/paper-review','/research/paper-operator','/paper','/candidate','/learning','/ops','/settings','/analysis','/strategy-dashboard','/good-people'):
             return jsonify(error='This workspace is available only in local development.'),403
     if request.path.startswith(('/api/backtest', '/api/strategy-ranking', '/api/strategy-optimize')):
         if request.path == '/api/backtest/run-custom' and request.method == 'POST' and account_security.request_role() not in ('admin','tactics'):
@@ -228,8 +232,17 @@ LEARNING_OPTIMIZER_STRATEGY_OPTIONS = [
 
 
 @app.get("/")
+def home():
+    return redirect('/dashboard')
+
+
 @app.get("/dashboard")
+def dashboard_home():
+    return render_template('market-workspace3.html')
+
+
 @app.get("/charts")
+@app.get("/strategy-dashboard")
 @app.get("/research")
 @app.get("/research/paper-review")
 @app.get("/research/paper-operator")
@@ -21353,6 +21366,10 @@ def run_shared_backtest_engine(source: str, symbol: str, timeframe: str, period:
         requested_days = parse_period_to_days(period)
         period = str(min(requested_days,capacity_days) if requested_days and math.isfinite(requested_days) and requested_days > 0 else capacity_days) + 'd'
     execution_timeframe = timeframe if preset == "ZGUA" else normalize_execution_timeframe(execution_timeframe, timeframe)
+    if preset == 'RelativeStrengthFreshV3':
+        signal_seconds = interval_to_chart_seconds(timeframe)
+        if signal_seconds <= 300 or signal_seconds % 300 or execution_timeframe != '5m':
+            raise ValueError('FreshV3 requires a signal timeframe above 5 minutes, divisible by 5 minutes, and 5m execution. Choose 15m, 30m, 1h or 4h.')
     candles_payload = fetch_historical_candles(source, symbol, timeframe, period=period, limit=limit)
     if max_signal_candles:
         candles_payload = dict(candles_payload,candles=candles_payload['candles'][-max_signal_candles:],limit=min(max_signal_candles,len(candles_payload['candles'])))

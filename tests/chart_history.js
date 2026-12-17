@@ -12,6 +12,7 @@ async function main() {
   const context = vm.createContext({
     loadCandles: async () => { calls++; return new Promise((done) => { resolve = done; }); },
     renderIndicators: async () => { rendered++; }, syncIndicatorTimeRanges: () => {},
+    alignStudyTimelines() {},
   });
   load("loadOlderChartHistory", context);
   const pane = { requestId: 1, historyLoaded: true, candles: [{ time: 100 }, { time: 200 }], status: {},

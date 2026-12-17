@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const {normalize,DEFAULT_SYMBOLS,DEFAULT_METRICS}=require('../static/market-workspace.js');
+const initial=normalize(null),first=initial.items[0];
+assert.equal(first.headerSymbols.length,12);assert.deepEqual(first.headerSymbols,DEFAULT_SYMBOLS);assert.deepEqual(first.metricIds,DEFAULT_METRICS);
+assert.equal(first.headerRows,2);assert(first.sidebar.includes('performance'));
+const invalid=normalize({active:'missing',items:[{id:'bad"id',headerSymbols:['BTCUSDT','BTCUSDT','<script>','ETHUSDT'],metricIds:['price','funding','evil"'],rows:[{type:'price',height:99999,symbol:'<script>',source:'https://evil',metrics:['price','price','funding']}]}]});
+assert.deepEqual(invalid.items[0].headerSymbols,['BTCUSDT','ETHUSDT']);assert.deepEqual(invalid.items[0].metricIds,['funding']);assert.equal(invalid.active,invalid.items[0].id);
+assert.equal(invalid.items[0].rows[0].symbol,'BTCUSDT');assert.equal(invalid.items[0].rows[0].height,650);assert.equal(invalid.items[0].rows[0].source,'bybit');
+assert.deepEqual(invalid.items[0].rows[0].metrics,['price','funding']);
+const bounded=normalize({items:Array.from({length:12},()=>({id:'duplicate',rows:Array.from({length:50},()=>({type:'price'})),headerSymbols:Array.from({length:60},(_,i)=>'COIN'+i+'USDT')}))});
+assert.equal(bounded.items.length,8);assert.equal(new Set(bounded.items.map(w=>w.id)).size,8);assert.equal(bounded.items[0].rows.length,24);assert.equal(bounded.items[0].headerSymbols.length,36);
+console.log('Workspace defaults, validation, uniqueness and resource limits passed.');

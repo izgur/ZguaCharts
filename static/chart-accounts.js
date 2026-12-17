@@ -2,7 +2,7 @@
   "use strict";
   let user = null, csrf = "", timer, saving = false, dirty = false, registrationEnabled = false, mailEnabled = false;
   let profileRevision = 0, profileConflict = null, pendingSave = null;
-  const baseKeys = ["tvk-dashboard-state", "zgua-ui-preferences", "zgua-default-chart-layout-v2", "zgua-manual-backtest-comparisons", "zgua-good-people-presets", "zgua-layouts-v1"];
+  const baseKeys = ["tvk-dashboard-state", "zgua-ui-preferences", "zgua-default-chart-layout-v2", "zgua-manual-backtest-comparisons", "zgua-good-people-presets", "zgua-layouts-v1", "zgua-market-data-preferences", "zgua-market-workspace-v1"];
   const key = (name) => user ? `account:${user.id}:${name}` : name;
   const accepted = (name) => baseKeys.includes(name) || ["zgua-indicator-favourites-v1", "zgua-custom-indicators-v1", "zgua-custom-tactics-v1"].includes(name) || name.startsWith("zgua-drawings-v1:") || name.startsWith("zgua-drawing-controls-v1:");
   const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -29,7 +29,10 @@
     return values;
   }
   function restore(values) {
-    for (const name of Object.keys(capture())) localStorage.removeItem(key(name));
+    for (const name of Object.keys(capture())) {
+      if(name==='zgua-market-workspace-v1'&&!Object.hasOwn(values||{},name))continue;
+      localStorage.removeItem(key(name));
+    }
     for (const [name, value] of Object.entries(values || {})) if (accepted(name) && typeof value === "string") localStorage.setItem(key(name), value);
   }
   function layouts() {
@@ -37,7 +40,7 @@
     return { active: null, autosave: true, items: [] };
   }
   function storeLayouts(value) { localStorage.setItem(key("zgua-layouts-v1"), JSON.stringify(value)); }
-  function chartSnapshot() { const values = capture(); delete values["zgua-layouts-v1"]; return values; }
+  function chartSnapshot() { const values = capture(); delete values["zgua-layouts-v1"]; delete values["zgua-market-workspace-v1"]; return values; }
   async function persist() {
     if (!user) return;
     if (profileConflict) throw profileConflict;
@@ -278,6 +281,7 @@
     root.lucide?.createIcons();
   }
   function refreshAccountButton() {
+    root.ZguaNavigation?.setUser(user);
     document.documentElement.dataset.accountSession = user ? 'signed-in' : 'guest';
     document.documentElement.dataset.tacticAccess = 'allowed';
     document.documentElement.dataset.tacticManagement = ['admin','tactics'].includes(user?.role) ? 'allowed' : 'denied';

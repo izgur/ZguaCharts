@@ -12,6 +12,9 @@ import time
 
 FORMAT = "user-documents-v1"
 KINDS = {
+    "zgua-market-workspace-v1": "market_workspace",
+    "zgua-market-workspace-v3": "market_workspace",
+    "zgua-market-data-preferences": "market_preferences",
     "tvk-dashboard-state": "workspace",
     "zgua-ui-preferences": "preferences",
     "zgua-default-chart-layout-v2": "preferences",

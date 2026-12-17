@@ -12,9 +12,7 @@ const BYBIT_WS = "wss://stream.bybit.com/v5/public/linear";
 const HYPERLIQUID_WS = "wss://api.hyperliquid.xyz/ws";
 const CHART_COUNTS = [1, 2, 4, 6, 8];
 const CHART_LIBRARY_URLS = [
-  "/static/lightweight-charts.standalone.production.js",
-  "https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js",
-  "https://cdn.jsdelivr.net/npm/lightweight-charts/dist/lightweight-charts.standalone.production.js",
+  "/static/lightweight-charts.standalone.production.js?v=20261018-log-range-1",
 ];
 const WATCHLIST_REFRESH_MS = 30000;
 const STRATEGY_CACHE_BUCKET_MS = 5 * 60 * 1000;
@@ -77,6 +75,7 @@ const paperPanelContent = document.querySelector("#paper-panel-content");
 let config = null;
 let state = loadState();
 let uiPrefs = loadUiPrefs();
+const chartPaint = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 let panes = [];
 let chartsInitialized = false;
 let chartsToolbarInitialized = false;
@@ -177,8 +176,11 @@ function loadUiPrefs() {
       watchAllSource: parsed.watchAllSource,
       watchlistOpen: parsed.watchlistOpen !== false,
       activeSignalsOpen: parsed.activeSignalsOpen !== false,
+      performanceOpen: parsed.performanceOpen !== false,
+      performanceVisible: parsed.performanceVisible !== false,
       syncIndicators: parsed.syncIndicators !== false,
-      watchColumns: Array.isArray(parsed.watchColumns) ? parsed.watchColumns : ["last", "signal1h"],
+      watchColumns:parsed.watchPriceColumnsVersion===2&&Array.isArray(parsed.watchColumns)?parsed.watchColumns:[...new Set(['last','percent1h','percent4h','percent24h',...(Array.isArray(parsed.watchColumns)?parsed.watchColumns:['signal1h'])])],
+      watchPriceColumnsVersion:2,
       tradeColumns: Array.isArray(parsed.tradeColumns) ? parsed.tradeColumns.filter(id => ['entryTime','exitTime','returnPct','priceMovePct','money','entryPrice','exitPrice'].includes(id)) : null,
       watchSort: parsed.watchSort && ['symbol',...watchlistColumns().map(([id])=>id)].includes(parsed.watchSort.column) && [1,-1].includes(parsed.watchSort.direction) ? parsed.watchSort : null,
       sidebarWidth: Number(parsed.sidebarWidth) || 230,
@@ -321,6 +323,21 @@ async function boot() {
 
   const response = await fetch("/api/config");
   config = await response.json();
+  const chartLinkParams=new URLSearchParams(location.search);
+  const dashboardOrigin=(()=>{try{return new URL(document.referrer).origin===location.origin&&new URL(document.referrer).pathname.startsWith('/community/market-data');}catch{return false;}})();
+  if(window.parent===window){
+    const returnArea=document.createElement('div');returnArea.className='chart-page-return';
+    const close=document.createElement('button');close.type='button';close.title='Back to dashboard';close.setAttribute('aria-label','Close chart and return to dashboard');close.innerHTML='<i data-lucide="x"></i>';
+    close.onclick=()=>{if(dashboardOrigin&&history.length>1)history.back();else location.assign('/dashboard');};
+    returnArea.append(close);document.querySelector('#charts-page')?.append(returnArea);
+  }
+  if(chartLinkParams.get('layout')==='1'||dashboardOrigin)state={...state,count:1,panes:(state.panes||[]).slice(0,1)};
+  const linkedSource=chartLinkParams.get('source')||'bybit',linkedSymbol=chartLinkParams.get('symbol'),linkedFrame=chartLinkParams.get('timeframe');
+  if(location.pathname==='/charts'&&config.sources[linkedSource]&&/^[A-Za-z0-9.:@/^=_-]{1,96}$/.test(linkedSymbol||'')){
+    const first={...(state.panes?.[0]||{}),source:linkedSource,symbol:linkedSymbol,marketInstrument:null};
+    if(config.sources[linkedSource].timeframes.includes(linkedFrame))first.timeframe=linkedFrame;
+    state={...state,panes:[first,...(state.panes||[]).slice(1)]};
+  }
   if (!window.ChartAccounts?.canUseTactics()) config.chart_signal_strategies = [];
   window.ChartCustomIndicators.configure({ candles: () => panes[0]?.candles || [], changed: refreshCustomIndicatorMenus });
   config.indicators.push(...window.ChartCustomIndicators.list());
@@ -337,7 +354,7 @@ async function boot() {
   organizeWorkflowPages();
   setupWorkflowTabs();
   setupDashboardControls();
-  setupSidebar();
+  setupSidebarToggle();
   backtestClose.addEventListener("click", closeBacktestModal);
   backtestHistoryButton?.addEventListener("click", openBacktestHistory);
   backtestReplayButton?.addEventListener("click", () => {
@@ -428,12 +445,19 @@ async function boot() {
 
   window.addEventListener("popstate", () => showPage(pathToPage(window.location.pathname)));
   showPage(pathToPage(window.location.pathname));
+  window.BtcContextWorkspace?.start(()=>panes[0]);
   window.setInterval(() => refreshWatchlistData(), WATCHLIST_REFRESH_MS);
   refreshHeaderSignalStrip();
   window.setInterval(() => refreshHeaderSignalStrip(), 60000);
 }
 
 function setupNavigation() {
+  const menu=document.querySelector('.brand-menu');let menuTimer;
+  if(window.parent!==window&&new URLSearchParams(location.search).get('dashboardModal')==='3')menu.querySelector('.personal-dashboard-link').addEventListener('click',event=>{event.preventDefault();window.parent.postMessage({type:'zgua-dashboard-chart-action',action:'back'},location.origin);});
+  menu.addEventListener('pointerenter',()=>{if(matchMedia('(hover:hover)').matches){clearTimeout(menuTimer);menuTimer=setTimeout(()=>{menu.open=true;},180);}});
+  menu.addEventListener('pointerleave',()=>{clearTimeout(menuTimer);menuTimer=setTimeout(()=>{if(!menu.contains(document.activeElement))menu.open=false;},200);});
+  document.addEventListener('pointerdown',event=>{if(!menu.contains(event.target))menu.open=false;});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&menu.open){menu.open=false;menu.querySelector('summary').focus();}});
   const slot = document.querySelector("#active-chart-toolbar");
   if (slot) new ResizeObserver(() => positionActiveChartToolbar()).observe(slot);
   navLinks.forEach((link) => {
@@ -441,7 +465,7 @@ function setupNavigation() {
       const page = link.dataset.route;
       if (!page) return;
       event.preventDefault();
-      const path = page === "charts" ? "/charts" : `/${page}`;
+      const path = page === "charts" ? "/charts" : page === "dashboard" ? "/strategy-dashboard" : `/${page}`;
       history.pushState({}, "", path);
       showPage(page);
       document.querySelector(".page-menu").open = false;
@@ -459,18 +483,21 @@ function positionActiveChartToolbar() {
 
 function activateChartToolbar(pane) {
   if (pane.node.classList.contains("active-chart")) return;
-  const right = pane.node.querySelector(".pane-right");
+  document.querySelectorAll('.tactic-menu[open]').forEach(menu=>menu.open=false);
+  const right = pane.node.querySelector(".tactic-panel");
   right.querySelector('.tactic-visibility-button').after(pane.backtestButton);
   right.append(headerSignalStrip);
+  document.querySelector('.topbar').append(document.querySelector('#layout-menu'),countSelect.closest('.count-control'));
   document.querySelectorAll("#chart-grid > .pane").forEach((node) => node.classList.toggle("active-chart", node === pane.node));
   positionActiveChartToolbar();
   renderWatchlist();
   refreshHeaderSignalStrip();
+  window.ChartPerformance?.refresh();
 }
 
 function pathToPage(pathname) {
   if (pathname === "/") return "charts";
-  if (pathname === "/dashboard") return "dashboard";
+  if (pathname === "/strategy-dashboard") return "dashboard";
   if (pathname === "/backtest") return "backtest";
   if (pathname === "/good-people") return "good-people";
   if (pathname === "/analysis" || pathname === "/research") return "research";
@@ -1951,9 +1978,27 @@ function initChartsPage() {
   }
 }
 
+let chartSidebarInitialized=false;
+function chartSidebarOpen(){return document.querySelector('#chart-sidebar-toggle')?.getAttribute('aria-expanded')==='true';}
+function setupSidebarToggle(){
+  const button=document.querySelector('#chart-sidebar-toggle'),workspace=document.querySelector('.charts-workspace'),sidebar=document.querySelector('.right-sidebar');
+  button?.addEventListener('click',()=>{
+    const open=!chartSidebarOpen();button.setAttribute('aria-expanded',String(open));
+    button.title=open?'Close sidebar':'Open sidebar';button.setAttribute('aria-label',button.title);
+    workspace.classList.toggle('sidebar-closed',!open);sidebar.hidden=!open;
+    if(open){
+      if(!chartSidebarInitialized){chartSidebarInitialized=true;setupSidebar();}
+      else refreshWatchlistData(true);
+      window.ChartPerformance?.refresh();refreshSidebarPaperStatus();
+    }
+    requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
+  });
+}
 function setupSidebar() {
+  window.ChartWorkspace.mountAlerts(document.querySelector('#chart-alerts-content'),()=>panes.find(pane=>pane.node.classList.contains('active-chart'))||panes[0]);
   setupSidebarResize();
   setupWatchlistColumns();
+  window.ChartPerformance?.configure({active:()=>panes.find(pane=>pane.node.classList.contains('active-chart'))||panes[0],prefs:uiPrefs,save:saveUiPrefs,ready:()=>chartSidebarOpen()&&!!panes[0]?.historyLoaded});
   if (watchlistSection) {
     watchlistSection.open = uiPrefs.watchlistOpen;
     watchlistSection.addEventListener("toggle", () => {
@@ -1975,6 +2020,7 @@ function setupSidebar() {
   });
   renderWatchlist();
   window.ChartWatchlists.load();
+  if (watchlistContent) watchlistContent.hidden = false;
   watchlistContent?.addEventListener('scroll',scheduleWatchlistRefresh,{passive:true});
   refreshWatchlistData(true);
 }
@@ -2324,6 +2370,7 @@ function renderReplacementSuggestion(payload) {
 
 let sidebarPaperRequestId = 0;
 async function refreshSidebarPaperStatus() {
+  if(!chartSidebarOpen())return;
   if (!activeSignalsList) return;
   const requestId = ++sidebarPaperRequestId;
   try {
@@ -2407,8 +2454,8 @@ function setupSidebarResize() {
 
 function watchlistColumns() {
   return [
-    ["last", "Last"], ["change24h", "Change 1d"], ["percent24h", "%1d"],
-    ["change1h", "Change 1h"], ["percent1h", "%1h"], ["volume", "Volume 1d"],
+    ["last", "Last"], ["percent1h", "1h %"], ["percent4h", "4h %"], ["percent24h", "1d %"],
+    ["change1h", "Change 1h"], ["change4h", "Change 4h"], ["change24h", "Change 1d"], ["volume", "Volume 1d"],
     ["signal4h", "S4h"], ["signal1h", "S1h"], ["signal15m", "S15m"],
   ];
 }
@@ -2416,12 +2463,15 @@ function watchlistColumns() {
 function setupWatchlistColumns() {
   const settings=document.querySelector('#watchlist-column-settings'); if(!settings)return;
   const chosen=uiPrefs.watchColumns||['last','signal1h'];
-  settings.innerHTML=watchlistColumns().map(([id,label])=>`<label><input type="checkbox" value="${id}" ${chosen.includes(id)?'checked':''}><span>${label}</span></label>`).join('')+
+  settings.innerHTML=watchlistColumns().map(([id,label])=>`<label><input type="checkbox" data-watch-column value="${id}" ${chosen.includes(id)?'checked':''}><span>${label}</span></label>`).join('')+
     '<hr><label>All exchange / market<select class="watch-all-source" aria-label="All watchlist exchange"></select></label><hr><button class="watch-new-list" type="button"><i data-lucide="plus"></i>Add new list</button><form class="watch-new-list-form" hidden><label>Name<input name="name" maxlength="24" required aria-label="List name"></label><div class="watch-colour-control"><span>Colour</span><input name="color" type="color" value="#53b5df" aria-label="List colour"></div><span role="status"></span><button type="submit">Create</button><button type="button" class="watch-list-cancel">Cancel</button></form>';
   const source=settings.querySelector('select');
   for(const [id,info]of Object.entries(config.sources)){const option=new Option(info.label,id);option.selected=id===window.ChartWatchlists.source;source.add(option);}
   source.onchange=()=>{watchlistContent.scrollTop=0;window.ChartWatchlists.setSource(source.value);};
-  settings.querySelectorAll('input[type="checkbox"]').forEach(input=>input.onchange=()=>{uiPrefs.watchColumns=Array.from(settings.querySelectorAll('input[type="checkbox"]:checked'),input=>input.value);saveUiPrefs();renderWatchlist();refreshWatchlistData(true);});
+  settings.querySelectorAll('input[data-watch-column]').forEach(input=>input.onchange=()=>{uiPrefs.watchColumns=Array.from(settings.querySelectorAll('input[data-watch-column]:checked'),input=>input.value);saveUiPrefs();renderWatchlist();refreshWatchlistData(true);});
+  const performanceOption=document.createElement('label');performanceOption.innerHTML='<input type="checkbox" class="performance-visible"><span>Performance section</span>';settings.append(document.createElement('hr'),performanceOption);
+  const performanceInput=performanceOption.querySelector('input');performanceInput.checked=uiPrefs.performanceVisible!==false;
+  performanceInput.onchange=()=>{uiPrefs.performanceVisible=performanceInput.checked;document.querySelector('#chart-performance-section').hidden=!performanceInput.checked;saveUiPrefs();if(performanceInput.checked)window.ChartPerformance?.refresh();};
   const form=settings.querySelector('form'), add=settings.querySelector('.watch-new-list');
   add.onclick=()=>{form.hidden=false;form.elements.name.focus();};
   settings.querySelector('.watch-list-cancel').onclick=()=>{form.hidden=true;};
@@ -2443,15 +2493,15 @@ function watchlistCell(quote, column) {
   }
   if (column === "last") return `<td class="watch-last" title="${escapeHtml(String(quote?.price??'-'))}">${compactWatchPrice(quote?.price)}</td>`;
   if (column === "volume") return `<td title="${escapeHtml(String(quote?.volume24h??'-'))}">${Number.isFinite(quote?.volume24h) ? new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(quote.volume24h) : '-'}</td>`;
-  const percent = column.startsWith("percent"), timeframe = column.endsWith("24h") ? "24h" : "1h";
+  const percent = column.startsWith("percent"), timeframe = column.endsWith("24h") ? "24h" : column.endsWith('4h')?'4h':"1h";
   const value = quote?.["change" + timeframe]?.[percent ? "percent" : "value"];
-  return `<td title="${escapeHtml(String(value??'-'))}" class="${Number.isFinite(value) ? value >= 0 ? "positive" : "negative" : ""}">${Number.isFinite(value) ? (percent?value.toFixed(Math.abs(value)>=100?0:2)+'%':compactWatchPrice(value)) : '-'}</td>`;
+  return `<td title="${escapeHtml(String(value??'-'))}" class="${Number.isFinite(value) ? value >= 0 ? "positive" : "negative" : ""}">${Number.isFinite(value) ? (percent?new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(value)+'%':compactWatchPrice(value)) : '-'}</td>`;
 }
 
 function sortedWatchlistRows() {
   const rows=[...window.ChartWatchlists.rows()], sort=uiPrefs.watchSort;
   if(!sort)return rows;
-  const value=row=>{const quote=watchlistQuotes.get(window.ChartWatchlists.id(row));if(sort.column==='symbol')return row.displaySymbol||row.symbol;if(sort.column==='last')return quote?.price??null;if(sort.column==='volume')return quote?.volume24h??null;if(sort.column.startsWith('signal'))return quote?.signals?.[sort.column.slice(6)]?.score??null;const period=sort.column.endsWith('24h')?'24h':'1h';return quote?.['change'+period]?.[sort.column.startsWith('percent')?'percent':'value']??null;};
+  const value=row=>{const quote=watchlistQuotes.get(window.ChartWatchlists.id(row));if(sort.column==='symbol')return row.displaySymbol||row.symbol;if(sort.column==='last')return quote?.price??null;if(sort.column==='volume')return quote?.volume24h??null;if(sort.column.startsWith('signal'))return quote?.signals?.[sort.column.slice(6)]?.score??null;const period=sort.column.endsWith('24h')?'24h':sort.column.endsWith('4h')?'4h':'1h';return quote?.['change'+period]?.[sort.column.startsWith('percent')?'percent':'value']??null;};
   return rows.sort((a,b)=>window.ChartTableSorting.compare(value(a),value(b),sort.direction===-1?-1:1));
 }
 
@@ -2531,6 +2581,9 @@ function renderCurrentStrategySummary() {
         <div class="watch-strategy-heading"><strong>${escapeHtml(summary.strategy)}</strong><span>Loading</span></div>
       </section>
     `;
+  }
+  if (summary.status === "unsupported") {
+    return `<section class="watch-strategy-summary"><div class="watch-strategy-heading"><strong>${escapeHtml(summary.strategy)}</strong><span>Timeframe unavailable</span></div><p>${escapeHtml(summary.message)}</p><a href="${escapeHtml(summary.compatibleChart)}">Open this symbol on 15m</a></section>`;
   }
   if (summary.status === "error") {
     return `
@@ -2630,6 +2683,7 @@ function scheduleWatchlistRefresh() {
 }
 
 async function refreshWatchlistData(force = false) {
+  if(!chartSidebarOpen())return;
   if(!watchlistContent||watchlistRefreshInFlight||!window.ChartWatchlists||!watchlistSection?.open)return;
   const rows=watchVisibleRows(), chosen=[...(uiPrefs.watchColumns||['last','signal1h'])], requestKey=watchlistRequestKey(), now=Date.now();
   const dataKey=JSON.stringify(chosen);
@@ -2637,17 +2691,28 @@ async function refreshWatchlistData(force = false) {
   if(!stale.length)return;watchlistRefreshInFlight=true;
   try {for(const record of stale){if(requestKey!==watchlistRequestKey())break;const {source,symbol}=record,key=window.ChartWatchlists.id(record);
     try {const timeframe=timeframeForWatchSymbol(source,'1h');
-      const payload=await apiGet('/api/candles?'+new URLSearchParams({source,symbol,timeframe,limit:'60',visible_charts:String(visibleChartCount())}));
-      const signals={};
-      for(const interval of ['4h','1h','15m'].filter(value=>chosen.includes('signal'+value))){if(requestKey!==watchlistRequestKey())break;if(!config.sources[source]?.timeframes.includes(interval))continue;
+      const payload=await apiGet('/api/candles?'+new URLSearchParams({source,symbol,timeframe,limit:'50',live_tail:'true',visible_charts:String(visibleChartCount())}));
+      const signals=watchlistQuotes.get(key)?.signals||{};
+      if(requestKey!==watchlistRequestKey())break;
+      const candles=payload.candles||[],metrics=window.ChartPresentation.changes(candles),last=candles.at(-1),volume=candles.filter(row=>row.time>(last?.time||0)-86400);
+      watchlistQuotes.set(key,{...watchlistQuotes.get(key),...metrics,signals,volume24h:metrics.change24h&&volume.every(row=>Number.isFinite(row.volume))?volume.reduce((sum,row)=>sum+row.volume,0):null,requestKey:dataKey,updatedAt:Date.now()});
+      updateWatchQuoteRow(record);
+    }catch(error){watchlistQuotes.set(key,{...watchlistQuotes.get(key),signals:Object.fromEntries(chosen.filter(id=>id.startsWith('signal')).map(id=>[id.slice(6),{score:'ERR',tone:'neutral',direction:'Signal unavailable'}])),requestKey:dataKey,researchUpdatedAt:Date.now()});updateWatchQuoteRow(record);}
+  }
+    // Publish every visible price before requesting any expensive signal calculation.
+    await chartPaint();
+    for(const record of stale){
+      if(requestKey!==watchlistRequestKey())break;
+      const {source,symbol}=record,key=window.ChartWatchlists.id(record),signals={};
+      for(const interval of ['4h','1h','15m'].filter(value=>chosen.includes('signal'+value))){
+        if(requestKey!==watchlistRequestKey())break;
+        if(!config.sources[source]?.timeframes.includes(interval))continue;
         try{const signal=await apiGet('/api/signals?'+new URLSearchParams({source,symbol,timeframe:interval,limit:'300',include_timeframes:'false'}));signals[interval]={score:signal.score,tone:signal.tone||'neutral',direction:signal.signalDirection||'NEUTRAL'};}catch{signals[interval]={score:'ERR',tone:'neutral',direction:'Signal unavailable'};}
       }
       if(requestKey!==watchlistRequestKey())break;
-      const candles=payload.candles||[],metrics=window.ChartPresentation.changes(candles),last=candles.at(-1),volume=candles.filter(row=>row.time>(last?.time||0)-86400);
-      watchlistQuotes.set(key,{...watchlistQuotes.get(key),...metrics,signals,volume24h:metrics.change24h&&volume.every(row=>Number.isFinite(row.volume))?volume.reduce((sum,row)=>sum+row.volume,0):null,requestKey:dataKey,researchUpdatedAt:Date.now(),updatedAt:Date.now()});
-      updateWatchQuoteRow(record);
-    }catch(error){watchlistQuotes.set(key,{...watchlistQuotes.get(key),signals:Object.fromEntries(chosen.filter(id=>id.startsWith('signal')).map(id=>[id.slice(6),{score:'ERR',tone:'neutral',direction:'Signal unavailable'}])),requestKey:dataKey,researchUpdatedAt:Date.now()});updateWatchQuoteRow(record);}
-  }}finally{watchlistRefreshInFlight=false;if(requestKey!==watchlistRequestKey())scheduleWatchlistRefresh();}
+      watchlistQuotes.set(key,{...watchlistQuotes.get(key),signals,researchUpdatedAt:Date.now()});updateWatchQuoteRow(record);
+    }
+  }finally{watchlistRefreshInFlight=false;if(requestKey!==watchlistRequestKey())scheduleWatchlistRefresh();}
 }
 
 function sourceForWatchSymbol(symbol, preferredSource) {
@@ -2679,14 +2744,14 @@ async function loadChartLibrary() {
 
   for (const url of CHART_LIBRARY_URLS) {
     try {
-      await loadScriptWithTimeout(url, 7000);
+      await loadScriptWithTimeout(url, 20000);
       if (window.LightweightCharts) return;
     } catch {
       continue;
     }
   }
 
-  throw new Error("Lightweight Charts could not be loaded. Check your internet connection or allow the chart CDN.");
+  throw new Error("The bundled chart library could not be loaded. Please reload the page.");
 }
 
 function loadScriptWithTimeout(src, timeoutMs) {
@@ -2711,7 +2776,30 @@ function loadScriptWithTimeout(src, timeoutMs) {
   });
 }
 
+function chooseRelatedChartSymbol(symbol, available, used) {
+  const quote = String(symbol || '').match(/(USDT|USDC|EUR|USD|BTC|ETH)$/)?.[1];
+  const sameQuote = quote ? available.filter(value => value.endsWith(quote)) : available;
+  const preferred = quote ? ['BTC','ETH','SOL','BNB','XRP','ADA','AVAX','LINK','DOGE','LTC'].map(base => base + quote) : [];
+  return [...preferred.filter(value => sameQuote.includes(value)), ...sameQuote, ...available].find(value => !used.has(value)) || symbol || available[0];
+}
+
 function renderPanes(count) {
+  if (panes.length) saveState();
+  const activePane = panes.find(pane => pane.node.classList.contains('active-chart')) || panes[0];
+  const anchor = activePane ? state.panes[activePane.index] : state.panes?.[0];
+  const source = config.sources[anchor?.source] ? anchor.source : 'bybit';
+  const available = config.sources[source]?.symbols || [];
+  const saved = [...(state.panes || [])];
+  const used = new Set(saved.slice(0,count).map(pane => pane?.symbol).filter(Boolean));
+  for (let index = 0; index < count; index += 1) {
+    if (saved[index]?.symbol) continue;
+    const symbol = index === 0 && !anchor ? (available.includes('BTCUSDT') ? 'BTCUSDT' : available[0]) : chooseRelatedChartSymbol(anchor?.symbol, available, used);
+    saved[index] = {...(anchor || {}), source, symbol, marketInstrument: undefined};
+    used.add(symbol);
+  }
+  state = {...state, panes:saved};
+  const topbar=document.querySelector('.topbar');
+  topbar.append(document.querySelector('#layout-menu'),countSelect.closest('.count-control'));
   document.querySelector(".topbar").append(headerSignalStrip);
   cleanupPanes();
   grid.className = `chart-grid layout-${count}`;
@@ -2742,6 +2830,7 @@ function cleanupPanes() {
     pane.drawingTools?.destroy();
     pane.cleanupWorkspace?.();
     pane.cleanupPresentation?.();
+    pane.cleanupRangeInteraction?.();
     cancelPaneRangeSync(pane);
   });
   // Stop all callbacks before disposing charts; drawings sync across panes.
@@ -2847,10 +2936,10 @@ function createPane(node, index) {
       const priceScale = pane.chart.priceScale("right");
       pane.replayPriceRange = priceScale.getVisibleRange();
       pane.replayAutoScale = priceScale.options().autoScale;
-      if (pane.replayPriceRange) priceScale.setVisibleRange(pane.replayPriceRange);
+      if (pane.replayPriceRange) restorePriceRange(priceScale,pane.replayPriceRange);
       for (const item of pane.indicatorCharts) {
         const scale = item.chart.priceScale("right"), range = scale.getVisibleRange();
-        if (range) scale.setVisibleRange(range);
+        if (range) restorePriceRange(scale,range);
         item.replayPriceRange = range;
       }
       pane.requestId++; pane.indicatorRequestId++; pane.strategyRequestId++;
@@ -2905,6 +2994,26 @@ function createPane(node, index) {
     updateWatchlistSignalToggle();
     saveState();
   });
+
+  const tacticMenu=node.querySelector('.tactic-menu');
+  if(window.parent!==window&&new URLSearchParams(location.search).get('dashboardModal')==='3'){
+    const actions=document.createElement('div');actions.className='dashboard-chart-actions';
+    for(const [action,label]of [['open','Open Charts'],['back','Back to Dashboard']]){
+      const button=document.createElement('button');button.type='button';button.dataset.dashboardAction=action;button.innerHTML=`<i data-lucide="${action==='open'?'external-link':'arrow-left'}"></i><span>${label}</span>`;button.title=label;
+      button.onclick=()=>window.parent.postMessage({type:'zgua-dashboard-chart-action',action},location.origin);actions.append(button);
+    }
+    tacticMenu.after(actions);
+  }
+  tacticMenu.addEventListener('toggle',()=>{
+    if(!tacticMenu.open)return;
+    renderTacticDescription(pane);
+    const panel=node.querySelector('.tactic-panel'),rect=tacticMenu.getBoundingClientRect();
+    panel.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-panel.offsetWidth-8))+'px';
+    panel.style.top=Math.max(8,Math.min(rect.bottom+5,window.innerHeight-panel.offsetHeight-8))+'px';
+  });
+  document.addEventListener('pointerdown',event=>{if(!tacticMenu.contains(event.target))tacticMenu.open=false;});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')tacticMenu.open=false;});
+  window.addEventListener('resize',()=>{tacticMenu.open=false;});
 
   pane.node.querySelector('.tactic-source-button').onclick = () => window.ChartCustomTactics.openEditor(
     config.chart_signal_strategies.find((item) => item.id === pane.presetSelect.value), pane);
@@ -2991,23 +3100,47 @@ function setupChartPresentation(pane) {
   pane.node.querySelector(".chart-auto-button").addEventListener("click", () => {
     pane.viewRevision = (pane.viewRevision || 0) + 1;
     pane.liveLogicalRange = null;
+    cancelPaneRangeSync(pane);
     pane.autoFitPending = true;
-    pane.chart.priceScale("right").applyOptions({ autoScale: true }); pane.chart.timeScale().fitContent();
+    pane.chart.timeScale().fitContent();
+    fitMainCandlePrices(pane);
     for (const { chart } of pane.indicatorCharts) { chart.priceScale("right").applyOptions({ autoScale: true }); chart.timeScale().fitContent(); }
     syncIndicatorTimeRanges(pane);
     requestAnimationFrame(() => requestAnimationFrame(() => { pane.autoFitPending = false; }));
   });
   const stack = pane.node.querySelector(".chart-stack"), fullscreen = pane.node.querySelector(".chart-fullscreen-button");
-  const exitFocus = () => { stack.classList.remove("chart-focus"); fullscreen.setAttribute("aria-pressed", "false"); };
+  const focusIcon = active => {fullscreen.innerHTML=`<i data-lucide="${active?'minimize-2':'maximize-2'}"></i>`;fullscreen.title=active?'Exit fullscreen':'Fullscreen chart and indicators';fullscreen.setAttribute('aria-label',active?'Exit fullscreen':'Fullscreen chart');window.lucide?.createIcons({root:fullscreen});};
+  const exitFocus = () => { stack.classList.remove("chart-focus"); fullscreen.setAttribute("aria-pressed", "false"); focusIcon(false); };
   fullscreen.addEventListener("click", async () => {
     if (stack.classList.contains("chart-focus")) { if (document.fullscreenElement === stack) await document.exitFullscreen(); exitFocus(); return; }
     stack.classList.add("chart-focus"); fullscreen.setAttribute("aria-pressed", "true");
+    focusIcon(true);
     try { if (stack.requestFullscreen) await stack.requestFullscreen(); } catch { /* Embedded browsers retain in-page focus mode. */ }
   });
   const onFullscreen = () => { if (document.fullscreenElement !== stack) exitFocus(); };
   const onKey = (e) => { if (e.key === "Escape") { if (document.fullscreenElement === stack) document.exitFullscreen().catch(() => {}); exitFocus(); } };
   document.addEventListener("fullscreenchange", onFullscreen); document.addEventListener("keydown", onKey);
   pane.cleanupPresentation = () => { document.removeEventListener("fullscreenchange", onFullscreen); document.removeEventListener("keydown", onKey); exitFocus(); };
+}
+
+function validPriceRange(range) {
+  return range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from;
+}
+
+function restorePriceRange(scale, range) {
+  if (!validPriceRange(range)) return;
+  scale.setVisibleRange(range);
+}
+
+function fitMainCandlePrices(pane) {
+  let low=Infinity,high=-Infinity;
+  for(const bar of pane.candles||[]){
+    if(Number.isFinite(bar.low)&&Number.isFinite(bar.high)&&bar.high>=bar.low){low=Math.min(low,bar.low);high=Math.max(high,bar.high);}
+  }
+  const scale=pane.chart.priceScale('right');
+  if(!Number.isFinite(low)||!Number.isFinite(high)){scale.applyOptions({autoScale:true});return;}
+  const pad=Math.max((high-low)*.06,Math.abs(high)*.001,1e-12);
+  restorePriceRange(scale,{from:pane.logarithmicScale?Math.max(low-pad,low*.5):low-pad,to:high+pad});
 }
 
 function updatePresentationSeries(pane, candle) {
@@ -3083,6 +3216,7 @@ function syncChartsToolbarFromPane(pane) {
 
 function setupChart(pane) {
   pane.chart = createBaseChart(pane.chartEl, { height: undefined });
+  pane.cleanupRangeInteraction = bindChartRangeInteraction(pane, pane.chart, pane.chartEl);
 
   const candleOptions = {
     upColor: "#12b886",
@@ -3248,7 +3382,7 @@ function setupSymbolSearch(pane) {
 }
 
 function createBaseChart(element, overrides = {}) {
-  return LightweightCharts.createChart(element, {
+  const chart=LightweightCharts.createChart(element, {
     autoSize: true,
     layout: {
       background: { color: "#11161d" },
@@ -3265,6 +3399,8 @@ function createBaseChart(element, overrides = {}) {
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     ...overrides,
   });
+  if(window.ChartLocalTime)chart.applyOptions(ChartLocalTime.options());
+  return chart;
 }
 
 function addSeries(chart, type, options) {
@@ -3463,7 +3599,7 @@ function indicatorFavourites() {
 }
 
 function indicatorPickerMatches(id, label, query, category, favourites) {
-  const top = ["rsi", "macd", "ema", "sma", "bbands", "volume", "vwap", "atr", "supertrend", "stochrsi", "adx", "squeeze", "wavetrend", "cipherb", "utbot", "squeeze_lb", "wavetrend_lb", "vixfix", "supertrend_kivanc"];
+  const top = ["rsi", "macd", "ema", "sma", "bbands", "volume", "vwap", "atr", "supertrend", "stochrsi", "adx", "squeeze", "wavetrend", "cipherb", "market_structure", "utbot", "squeeze_lb", "wavetrend_lb", "vixfix", "supertrend_kivanc"];
   return (label + " " + id).toLowerCase().includes(query.trim().toLowerCase())
     && (category !== "favourites" || favourites.has(id))
     && (category !== "top" || top.includes(id))
@@ -3482,6 +3618,7 @@ function selectedIndicators(pane) {
 }
 
 async function startPane(pane) {
+  if(pane.node.classList.contains('active-chart'))window.ChartPerformance?.refresh();
   if (pane.disposed) return;
   if (pane.replayActive) pane.exitReplay(false);
   updateSymbolPickerButton(pane);
@@ -3494,6 +3631,7 @@ async function startPane(pane) {
   pane.pollTimer = null;
   pane.lastPrice = null;
   pane.historyLoaded = false;
+  window.BtcContextWorkspace?.ready(pane);
   refreshHeaderSignalStrip();
   pane.historyError = null;
   pane.olderHistoryExhausted = false;
@@ -3513,6 +3651,11 @@ async function startPane(pane) {
     if (!candles.length) throw new Error("No historical candles returned");
     pane.candleDiagnostics = candlePayload.diagnostics || {};
     pane.candles = candles;
+    const price=Math.abs(candles.at(-1).close);
+    const precision=price>=100?2:price>=1?4:Math.min(12,Math.max(6,Math.ceil(-Math.log10(price||1))+4));
+    pane.series.applyOptions({priceFormat:{type:'price',precision,minMove:10**-precision}});
+    const priceContext=[pane.sourceSelect.value,pane.symbolSelect.value,pane.timeframeSelect.value].join(':');
+    if(pane.priceContext!==priceContext){pane.priceContext=priceContext;pane.chart.priceScale('right').applyOptions({autoScale:true});}
     pane.chart.timeScale().applyOptions({secondsVisible:pane.timeframeSelect.value.endsWith('s')});
     if (candlePayload.diagnostics?.liveOnly) pane.olderHistoryExhausted=true;
     pane.historyLoaded = true;
@@ -3522,32 +3665,40 @@ async function startPane(pane) {
     else pane.series.setData(candles);
     pane.performanceTimings.chartSetDataMs = Math.round((performance.now() - chartStartedAt) * 10) / 10;
     jumpPaneToNow(pane);
+    if(pane.index===0&&!pane.openedFullscreenFromLink&&new URLSearchParams(location.search).get('fullscreen')==='1'){
+      pane.openedFullscreenFromLink=true;
+      pane.node.querySelector('.chart-fullscreen-button').click();
+    }
     if (candles.length) updateTicker(pane, candles[candles.length - 1].close);
     const strategySelected = pane.presetSelect.value && pane.presetSelect.value !== "none";
-    await Promise.allSettled([
-      renderIndicators(pane, requestId).catch((error) => {
+    const indicators = () => renderIndicators(pane, requestId).catch((error) => {
         if (pane.disposed || requestId !== pane.requestId) return;
         const failure = document.createElement("div"); failure.className = "indicator-load-error";
         failure.setAttribute("role", "alert"); failure.textContent = "Indicators unavailable: " + error.message;
         pane.indicatorPanesEl.replaceChildren(failure);
         pane.indicatorPanesEl.style.gridTemplateRows = "64px";
         console.error("Indicator rendering failed", error);
-      }),
-      renderSelectedStrategy(pane, requestId),
-      renderSignals(pane, requestId, { sidebarOnly: strategySelected }),
-    ]);
+      });
+    await Promise.allSettled([indicators(),renderSelectedStrategy(pane,requestId),renderSignals(pane,requestId,{sidebarOnly:strategySelected})]);
     if (pane.disposed || requestId !== pane.requestId) return;
     pane.status.textContent = candleStatusText(candlePayload);
     pane.performanceTimings.totalLoadMs = Math.round((performance.now() - loadStartedAt) * 10) / 10;
     console.debug("ZguaCharts render timing", pane.symbolSelect.value, pane.timeframeSelect.value, pane.performanceTimings);
     renderDataDiagnostics(pane);
+    window.BtcContextWorkspace?.ready(pane);
   } catch (error) {
     if (requestId !== pane.requestId) return;
     pane.historyError = error.message;
     pane.status.textContent = `Historical candles unavailable: ${error.message}`;
   }
 
+  startPaneFeed(pane,requestId);
+}
+
+function startPaneFeed(pane,requestId) {
   if (pane.disposed || requestId !== pane.requestId) return;
+  if(pane.feedRequestId===requestId)return;
+  pane.feedRequestId=requestId;
   const aggregatedTimeframe = ["2m", "6m", "12m", "1M", "1y"].includes(pane.timeframeSelect.value);
   if (pane.sourceSelect.value.startsWith('bybit') && pane.timeframeSelect.value === '1s') {
     window.ChartSecondCandles.connect(pane,requestId);
@@ -3583,8 +3734,9 @@ function startBinancePolling(pane) {
       if (changed) {
         freezeLivePriceScale(pane);
         const priceRange = pane.autoFitPending ? null : pane.chart.priceScale('right').getVisibleRange();
+        alignStudyTimelines(pane);
         if (pane.chartStyle && pane.chartStyle !== "candles") updatePresentationSeries(pane); else pane.series.setData(pane.candles);
-        if (priceRange) pane.chart.priceScale('right').setVisibleRange(priceRange);
+        if (priceRange) restorePriceRange(pane.chart.priceScale('right'),priceRange);
         if (range) pane.chart.timeScale().setVisibleLogicalRange(range);
       }
       if (pane.candles.length) updateTicker(pane, pane.candles.at(-1).close);
@@ -3666,6 +3818,11 @@ async function renderSelectedStrategy(pane, requestId, options = {}) {
   }
 
   const preset = (config.chart_signal_strategies || []).find((item) => item.id === presetId);
+  if(preset?.strategy==='RelativeStrengthFreshV3'&&(timeframeSeconds(pane.timeframeSelect.value)<=300||timeframeSeconds(pane.timeframeSelect.value)%300!==0)){
+    pane.strategyPayload=null;clearSignalMarkers(pane);clearBacktestMarkers(pane);
+    pane.strategySummary={status:'unsupported',strategy:preset.label,message:'FreshV3 requires a signal timeframe above 5 minutes, divisible by 5 minutes, and real 5m execution history. Use 15m, 30m, 1h or 4h.',compatibleChart:'/charts?'+new URLSearchParams({source:pane.sourceSelect.value,symbol:pane.symbolSelect.value,timeframe:'15m'})};
+    pane.signalBadge.textContent='USE 15m+';pane.signalBadge.title=pane.strategySummary.message;renderWatchlist();return;
+  }
   if (!options.silent) pane.strategySummary = { status: "loading", strategy: preset?.label || presetId };
   if (!options.silent) {
     pane.signalBadge.textContent = "LOADING";
@@ -3827,8 +3984,10 @@ async function loadOlderChartHistory(pane) {
     const merged = new Map([...older, ...pane.candles].map((row) => [row.time, row]));
     const added = merged.size - pane.candles.length;
     pane.candles = [...merged.values()].sort((a, b) => a.time - b.time);
+    alignStudyTimelines(pane);
     if (pane.chartStyle && pane.chartStyle !== "candles") updatePresentationSeries(pane); else pane.series.setData(pane.candles);
     if (range) pane.chart.timeScale().setVisibleLogicalRange({ from: range.from + added, to: range.to + added });
+    if(pane.syncIndicators&&range)syncPaneTimeRange(pane,{type:'logical',range:{from:range.from+added,to:range.to+added}},pane.chart);
     pane.status.textContent = `${pane.candles.length} candles loaded`;
     await renderIndicators(pane, id);
     if (!pane.disposed && pane.requestId === id) syncIndicatorTimeRanges(pane);
@@ -3902,7 +4061,8 @@ async function renderIndicators(pane, requestId) {
   }
   if (requestId !== pane.requestId || indicatorRequestId !== pane.indicatorRequestId) return;
   const viewRevision = pane.viewRevision || 0;
-  const mainPriceRange = pane.historyLoaded && !pane.autoFitPending ? pane.chart.priceScale('right').getVisibleRange() : null;
+  const candidatePriceRange = pane.historyLoaded && !pane.autoFitPending ? pane.chart.priceScale('right').getVisibleRange() : null;
+  const mainPriceRange = validPriceRange(candidatePriceRange) ? candidatePriceRange : null;
   const mainLogicalRange = pane.historyLoaded && !pane.autoFitPending ? (pane.liveLogicalRange?.requestId === requestId ? pane.liveLogicalRange.range : currentVisibleLogicalRange(pane.chart)) : null;
 
   const inspection = pane.divergenceInspection;
@@ -3916,26 +4076,49 @@ async function renderIndicators(pane, requestId) {
   const step = Math.max(1, timeline.at(-1)?.time - timeline.at(-2)?.time || 60);
   for (let index = 0; index < forward; index++) pane.indicatorTimeline.push({time: ['1M','1y'].includes(pane.timeframeSelect.value) ? candleCloseTime(pane.indicatorTimeline.at(-1).time,pane.timeframeSelect.value) : timeline.at(-1).time + (index + 1) * step});
 
-  // Replay changes data in place: chart containers, resize handles and scales stay stable.
-  if (pane.replayActive && pane.replayIndicatorSignature === indicators.join(",") && pane.overlaySeries.length === payload.overlays.length && pane.indicatorCharts.length === payload.panes.length) {
+  const seriesShape = ({data,markers,segments,events,...style}) => style;
+  const renderSignature = JSON.stringify([requestId,indicators,pane.indicatorSettings,
+    payload.overlays.map(seriesShape),payload.panes.map(study=>[study.id,study.series.map(seriesShape)])]);
+  // Stable studies update in place so refreshes never tear down canvases or axes.
+  if (pane.indicatorRenderSignature === renderSignature && pane.overlaySeries.length === payload.overlays.length && pane.indicatorCharts.length === payload.panes.length) {
+    cancelPaneRangeSync(pane);
+    const previousSyncing=pane.rangeSyncing;
+    pane.rangeSyncing=true;
+    const studyViews=pane.indicatorCharts.map(item=>({price:item.chart.priceScale('right').getVisibleRange(),logical:currentVisibleLogicalRange(item.chart)}));
+    try {
     pane.overlayPayload = payload.overlays;
     payload.overlays.forEach((overlay, index) => {
       pane.overlaySeries[index].setData(indicatorSeriesData(pane, overlay.data, overlay.offset));
-      if (overlay.markers) setSeriesMarkers(pane.overlaySeries[index], normalizeMarkers(overlay.markers));
+      setSeriesMarkers(pane.overlaySeries[index], normalizeMarkers(overlay.markers || []));
       updateIndicatorSegments(pane, pane.overlaySeries[index], overlay);
     });
     payload.panes.forEach((study, index) => {
       const item = pane.indicatorCharts[index];
       pane.indicatorInfoById?.set(study.id || study.title, study);
+      item.element.querySelector('.indicator-info-button').textContent=study.title;
+      item.element.querySelector('.indicator-info-button').title=study.signal?.action||study.title;
       study.series.forEach((data, seriesIndex) => {
         item.series[seriesIndex].setData(indicatorSeriesData(pane, data.data, data.offset));
-        if (data.markers) setSeriesMarkers(item.series[seriesIndex], normalizeMarkers(data.markers));
+        setSeriesMarkers(item.series[seriesIndex], normalizeMarkers(data.markers || []));
+        updateIndicatorSegments(pane,item.series[seriesIndex],data,item.chart);
       });
       if (item.markerSeries) setSeriesMarkers(item.markerSeries, normalizeMarkers(study.markers || []));
     });
     groupDivergenceMarkers(pane, payload.overlays, pane.overlaySeries);
     applyIndividualIndicatorVisibility(pane);
-    syncIndicatorTimeRanges(pane); return;
+    if(mainPriceRange)restorePriceRange(pane.chart.priceScale('right'),mainPriceRange);
+    if(mainLogicalRange)restoreVisibleLogicalRange(pane.chart,mainLogicalRange);
+    pane.indicatorCharts.forEach((item,index)=>{
+      const view=studyViews[index];
+      if(!pane.autoFitPending&&validPriceRange(view.price))restorePriceRange(item.chart.priceScale('right'),view.price);
+      const logical=pane.syncIndicators?mainLogicalRange:view.logical;
+      if(logical)restoreVisibleLogicalRange(item.chart,logical);
+    });
+    } finally {pane.rangeSyncing=previousSyncing;}
+    syncIndicatorTimeRanges(pane);
+    pane.indicatorDiagnostics=payload.diagnostics||{};
+    renderDataDiagnostics(pane);
+    return;
   }
 
   const oldOverlaySeries = pane.overlaySeries;
@@ -3974,6 +4157,8 @@ async function renderIndicators(pane, requestId) {
         <button class="indicator-sync-button" type="button">${pane.syncIndicators ? "Sync on" : "Sync off"}</button>
         <button class="indicator-fit-button" type="button" title="Fit visible indicator values vertically" aria-label="Fit visible indicator values vertically"><i data-lucide="arrow-up-down"></i></button>
         <button class="indicator-help-button" type="button" title="Indicator guide" aria-label="Indicator guide"><i data-lucide="info"></i></button>
+        <button class="lower-study-settings" type="button" title="Indicator parameters" aria-label="Indicator parameters"><i data-lucide="settings-2"></i></button>
+        <button class="lower-study-remove" type="button" title="Remove indicator" aria-label="Remove indicator"><i data-lucide="trash-2"></i></button>
       </div>
       <div class="indicator-chart"></div>
     `;
@@ -3990,7 +4175,12 @@ async function renderIndicators(pane, requestId) {
       header.title=`Price swings: ${new Date(pane.divergenceInspection.event.firstTime*1000).toLocaleString()} / ${new Date(pane.divergenceInspection.event.pivotTime*1000).toLocaleString()}. Confirmed: ${new Date(pane.divergenceInspection.event.confirmedAt*1000).toLocaleString()}. Coloured straight line connects the actual oscillator values at those price swings; it is not a separate signal.`;
     }
     const helpInfo=config.indicators.find(item=>item.id===indicatorId);
-    if(helpInfo)window.ChartIndicatorHelp.attach(paneEl.querySelector('.indicator-help-button'),helpInfo,()=>indicatorPane.series);
+    paneEl.querySelector('.indicator-info-button').title=indicatorPane.signal?.action||indicatorPane.title;
+    if(helpInfo){
+      for(const button of paneEl.querySelectorAll('.indicator-help-button,.indicator-info-button'))window.ChartIndicatorHelp.attach(button,helpInfo,()=>pane.indicatorInfoById.get(indicatorId)?.series||[]);
+      paneEl.querySelector('.lower-study-settings').onclick=()=>editIndicatorParameters(pane,helpInfo);
+      paneEl.querySelector('.lower-study-remove').onclick=async()=>{pane.indicatorList.querySelector(`input[value="${indicatorId}"]`).checked=false;saveState();await renderIndicators(pane,pane.requestId);};
+    }
     setupIndicatorResize(pane, paneEl, indicatorId);
   });
 
@@ -4003,7 +4193,7 @@ async function renderIndicators(pane, requestId) {
     }
   });
   cancelPaneRangeSync(pane);
-  oldIndicatorCharts.forEach((item) => item.chart.remove());
+  oldIndicatorCharts.forEach((item) => { item.cleanupRangeInteraction?.(); item.chart.remove(); });
   pane.indicatorPanesEl.innerHTML = "";
   nextPaneElements.forEach((item) => pane.indicatorPanesEl.appendChild(item.element));
   applyIndicatorHeights(pane);
@@ -4020,23 +4210,25 @@ async function renderIndicators(pane, requestId) {
       const series = addSeries(chart, seriesConfig.type, seriesOptions(seriesConfig));
       series.setData(indicatorSeriesData(pane, seriesConfig.data, seriesConfig.offset));
       if (seriesConfig.markers) setSeriesMarkers(series, normalizeMarkers(seriesConfig.markers));
+      updateIndicatorSegments(pane,series,seriesConfig,chart);
       studySeries.push(series);
-      if (!markerSeries && !seriesConfig.guide) markerSeries = series;
+      if (item.pane.markerSeriesName ? seriesConfig.name === item.pane.markerSeriesName : !markerSeries && !seriesConfig.guide) markerSeries = series;
     });
     const paneMarkers = normalizeMarkers(item.pane.markers || []);
     if (markerSeries && paneMarkers.length) setSeriesMarkers(markerSeries, paneMarkers);
     const id = item.element.dataset.indicatorId;
     const viewKey = JSON.stringify([pane.requestId, id, pane.indicatorSettings?.[id] || {}]);
     const savedView = savedStudyViews.get(id);
-    nextIndicatorCharts.push({ chart, element: item.element, series: studySeries, markerSeries, viewKey });
+    nextIndicatorCharts.push({ chart, element: item.element, series: studySeries, markerSeries, viewKey,
+      cleanupRangeInteraction: bindChartRangeInteraction(pane, chart, item.element.querySelector('.indicator-chart')) });
     if (pane.replayActive) {
       const previous = oldIndicatorCharts.find((study) => study.element.dataset.indicatorId === item.pane.id);
-      if (previous?.replayPriceRange) chart.priceScale("right").setVisibleRange(previous.replayPriceRange);
+      if (previous?.replayPriceRange) restorePriceRange(chart.priceScale("right"),previous.replayPriceRange);
       restoreVisibleLogicalRange(chart, currentVisibleLogicalRange(pane.chart));
     } else {
       restoreVisibleLogicalRange(chart, currentVisibleLogicalRange(pane.chart));
       if (savedView?.key === viewKey && !pane.autoFitPending) {
-        if (savedView.price) chart.priceScale('right').setVisibleRange(savedView.price);
+        if (savedView.price) restorePriceRange(chart.priceScale('right'),savedView.price);
         if (!pane.syncIndicators && savedView.logical) restoreVisibleLogicalRange(chart, savedView.logical);
       }
     }
@@ -4050,11 +4242,12 @@ async function renderIndicators(pane, requestId) {
   pane.indicatorCharts = nextIndicatorCharts;
   for (const study of pane.indicatorCharts) study.chart.timeScale().applyOptions({secondsVisible:pane.timeframeSelect.value.endsWith('s')});
   pane.replayIndicatorSignature = indicators.join(",");
+  pane.indicatorRenderSignature = renderSignature;
   applyIndicatorHeights(pane);
   pane.drawingTools?.refreshVisibility();
   applyIndividualIndicatorVisibility(pane);
   syncIndicatorTimeRanges(pane);
-  if (mainPriceRange) pane.chart.priceScale('right').setVisibleRange(mainPriceRange);
+  if (mainPriceRange) restorePriceRange(pane.chart.priceScale('right'),mainPriceRange);
   if (mainLogicalRange) requestAnimationFrame(() => {
     if (pane.disposed || requestId !== pane.requestId || indicatorRequestId !== pane.indicatorRequestId || viewRevision !== (pane.viewRevision || 0)) return;
     restoreVisibleLogicalRange(pane.chart, mainLogicalRange);
@@ -4089,7 +4282,7 @@ async function applyReplaySlice(pane, rows, fullRows) {
   }
   pane.series.setData([...window.ChartPresentation.seriesData(rows, pane.chartStyle), ...fullRows.slice(rows.length).map(({ time }) => ({ time }))]);
   restoreVisibleLogicalRange(pane.chart, view);
-  if (priceRange) pane.chart.priceScale("right").setVisibleRange(priceRange);
+  if (priceRange) restorePriceRange(pane.chart.priceScale("right"),priceRange);
   pane.status.textContent = "Replay - " + rows.length + " visible candles";
   await renderIndicators(pane, pane.requestId);
   if (!pane.disposed && pane.replayActive) renderDataDiagnostics(pane);
@@ -4116,6 +4309,18 @@ function indicatorSeriesData(pane, data, offset = 0) {
   return timeline.map(row => pane.replayActive && row.time > lastTime ? {time:row.time} : points.get(row.time) || {time:row.time});
 }
 
+function alignStudyTimelines(pane, appendTime) {
+  const series=[...(pane.overlaySeries||[]),...(pane.indicatorCharts||[]).flatMap(item=>item.series)];
+  const timeline=appendTime?null:[...new Set([...pane.candles.map(row=>row.time),...(pane.indicatorTimeline||[]).filter(row=>row.time>(pane.candles.at(-1)?.time||0)).map(row=>row.time)])].sort((a,b)=>a-b);
+  const syncing=pane.rangeSyncing;
+  pane.rangeSyncing=true;
+  try{for(const line of series){
+    const data=line.data();
+    if(appendTime){if(!data.length||data.at(-1).time<appendTime)line.update({time:appendTime});}
+    else {const values=new Map(data.map(row=>[row.time,row]));line.setData(timeline.map(time=>values.get(time)||{time}));}
+  }}finally{pane.rangeSyncing=syncing;}
+}
+
 function renderIndicatorLabels(pane) {
   let host = pane.node.querySelector(".chart-indicator-labels");
   if (!host) { host = document.createElement("div"); host.className = "chart-indicator-labels"; pane.node.querySelector(".main-chart-wrap").append(host); }
@@ -4123,6 +4328,7 @@ function renderIndicatorLabels(pane) {
   for (const id of selectedIndicators(pane)) {
     const info = config.indicators.find((item) => item.id === id);
     if (!info) continue;
+    if (info.placement === 'pane') continue;
     const row = document.createElement("div"); row.className = "chart-indicator-label"; row.tabIndex = 0;
     row.dataset.indicatorId = id;
     row.hidden = !!pane.hiddenIndicators?.has(id);
@@ -4130,7 +4336,8 @@ function renderIndicatorLabels(pane) {
     const label = document.createElement("span");
     const basis = { ema: "close", sma: "close", rsi: "close", macd: "close", bbands: "close; population variance", atr: "true range", supertrend: "HL2", stochrsi: "close", volume: "volume", cipherb: "HLC3; scale 0.015; levels 60, 53, 0, -53, -60" };
     const values = (info.schema || []).map((field) => `${field.label.trim()} ${pane.indicatorSettings[id]?.[field.name] ?? field.default}`).join("; ");
-    label.textContent = `${info.label.replace(/ (?:\d.*|\+ MA\d+)$/, "")} (${values ? (basis[id] || info.parameters) + "; " + values : info.parameters || "default"})`;
+    label.textContent = info.label.replace(/ (?:\d.*|\+ MA\d+)$/, "");
+    label.title = values || info.parameters || 'Indicator parameters';
     label.setAttribute("role", "button"); label.tabIndex = 0;
     label.onclick = () => editIndicatorParameters(pane, info);
     label.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); editIndicatorParameters(pane, info); } };
@@ -4177,7 +4384,7 @@ function applyIndividualIndicatorVisibility(pane) {
 
 function applyIndicatorHeights(pane) {
   const items = Array.from(pane.indicatorPanesEl.children).filter(item => !item.hidden);
-  const heights = items.map((item) => Math.max(64, Math.min(600, Number(pane.indicatorHeights?.[item.dataset.indicatorId]) || 128)));
+  const heights = items.map((item) => Math.max(64, Math.min(600, Number(pane.indicatorHeights?.[item.dataset.indicatorId]) || (item.dataset.indicatorId==='cipherb'?220:128))));
   const total = heights.reduce((sum, height) => sum + height, 0);
   const stack = pane.node.querySelector(".chart-stack");
   const requested = Math.min(Number(pane.studyViewportHeight) || total, total);
@@ -4276,12 +4483,12 @@ function seriesOptions(series) {
     color: series.color || "#ced4da",
     lineWidth: series.guide ? 1 : 2,
     lineVisible: !series.pointOnly,
-    pointMarkersVisible: series.pointOnly === true && !series.markerGroup,
+    pointMarkersVisible: series.pointOnly === true && !series.markerGroup && series.indicatorId!=='market_structure',
     pointMarkersRadius: 2,
-    lineStyle: series.guide && LightweightCharts.LineStyle ? LightweightCharts.LineStyle.Dashed : undefined,
+    lineStyle: series.lineStyle ?? (series.guide && LightweightCharts.LineStyle ? LightweightCharts.LineStyle.Dashed : undefined),
     priceLineVisible: false,
-    lastValueVisible: !series.guide && !series.markerGroup,
-    autoscaleInfoProvider: series.guide || series.markerGroup ? () => null : undefined,
+    lastValueVisible: !series.guide && !series.markerGroup && series.indicatorId!=='market_structure',
+    autoscaleInfoProvider: series.guide || series.markerGroup || series.indicatorId==='market_structure' ? () => null : undefined,
   };
 }
 
@@ -4302,11 +4509,15 @@ function groupDivergenceMarkers(pane, overlays, series) {
       });
     });
     if (!markers.length) continue;
-    const host = addSeries(pane.chart, 'line', {lineVisible:false,pointMarkersVisible:false,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null});
-    host.setData(pane.candles.map(({time,close})=>({time,value:close})));
-    setSeriesMarkers(host, normalizeMarkers(markers).sort((a,b)=>a.time-b.time));
-    series[indices[0]].indicatorSegments ||= [];
-    series[indices[0]].indicatorSegments.push(host);
+    for (const position of ['aboveBar','belowBar']) {
+      const selected=markers.filter(marker=>marker.position===position);
+      if(!selected.length)continue;
+      const host = addSeries(pane.chart, 'line', {lineVisible:false,pointMarkersVisible:false,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null});
+      host.setData(pane.candles.map(({time,high,low})=>({time,value:position==='aboveBar'?high:low})));
+      setSeriesMarkers(host, normalizeMarkers(selected).sort((a,b)=>a.time-b.time));
+      series[indices[0]].indicatorSegments ||= [];
+      series[indices[0]].indicatorSegments.push(host);
+    }
   }
 }
 
@@ -4326,19 +4537,20 @@ async function inspectZguaDivergence(pane, markerId) {
   } catch (error) { console.error('Zgua inspection:',error); }
 }
 
-function updateIndicatorSegments(pane, series, config) {
-  for (const child of series.indicatorSegments || []) pane.chart.removeSeries(child);
+function updateIndicatorSegments(pane, series, config, chart=pane.chart) {
+  for (const child of series.indicatorSegments || []) chart.removeSeries(child);
   series.indicatorSegments = [];
   const times = new Set(pane.candles.map(row => row.time));
   for (const segment of (config.segments || []).slice(-200)) {
-    if (!times.has(segment.confirmedAt) || !Array.isArray(segment.data) || segment.data.length !== 2 || !segment.data.every(point => times.has(point.time) && Number.isFinite(point.value)) || segment.data[0].time >= segment.data[1].time || segment.data[1].time >= segment.confirmedAt) continue;
-    const child = addSeries(pane.chart, 'line', {color: config.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null});
+    if (!times.has(segment.confirmedAt) || !Array.isArray(segment.data) || segment.data.length !== 2 || !segment.data.every(point => times.has(point.time) && Number.isFinite(point.value)) || segment.data[0].time >= segment.data[1].time || (!segment.extension && segment.data[1].time >= segment.confirmedAt) || (segment.extension && segment.data[0].time >= segment.confirmedAt)) continue;
+    const child = addSeries(chart, 'line', {color: config.color, lineStyle:segment.lineStyle??config.lineStyle??0, lineWidth: segment.lineWidth??1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null});
     child.setData(segment.data);
     series.indicatorSegments.push(child);
   }
 }
 
 function clearIndicatorSeries(pane) {
+  pane.indicatorRenderSignature = null;
   pane.indicatorTimeline = null;
   pane.overlaySeries.forEach((series) => {
     try {
@@ -4349,7 +4561,7 @@ function clearIndicatorSeries(pane) {
     }
   });
   pane.overlaySeries = [];
-  pane.indicatorCharts.forEach((item) => item.chart.remove());
+  pane.indicatorCharts.forEach((item) => { item.cleanupRangeInteraction?.(); item.chart.remove(); });
   pane.indicatorCharts = [];
   pane.indicatorPanesEl.innerHTML = "";
   pane.indicatorPanesEl.style.gridTemplateRows = "";
@@ -4501,10 +4713,10 @@ function syncIndicatorTimeRanges(pane) {
   context.font = `${font}px ${getComputedStyle(document.body).fontFamily}`;
   const labels = charts.flatMap((chart) => {
     const range = chart.priceScale('right').getVisibleRange();
-    return range ? [range.from, range.to].map((value) => Number(value).toFixed(2)) : [];
+    return validPriceRange(range) ? [range.from, range.to].map((value) => Number(value).toFixed(2)) : [];
   });
   const axisWidth = Math.ceil(Math.max(32, ...labels.map((label) => context.measureText(label).width)) + 24);
-  charts.forEach((chart) => chart.priceScale('right').applyOptions({ minimumWidth: axisWidth }));
+  charts.forEach((chart) => {const scale=chart.priceScale('right');if(scale.options().minimumWidth!==axisWidth)scale.applyOptions({ minimumWidth: axisWidth });});
   pane.node?.style.setProperty('--chart-axis-width',(pane.chart.priceScale('right').width()||96)+'px');
   if (!pane.syncIndicators) return;
   if (pane.rangeSyncing) return;
@@ -4514,9 +4726,36 @@ function syncIndicatorTimeRanges(pane) {
   syncPaneTimeRange(pane, syncRange, pane.chart);
 }
 
+function bindChartRangeInteraction(pane, chart, host) {
+  const controller = new AbortController();
+  const options = { passive: true, signal: controller.signal };
+  const begin = (duration) => {
+    pane.rangeInteraction = { chart, until: performance.now() + duration };
+    pane.viewRevision = (pane.viewRevision || 0) + 1;
+    pane.liveLogicalRange = null;
+  };
+  host.addEventListener('pointerdown', () => begin(60000), options);
+  host.addEventListener('wheel', () => begin(500), options);
+  const end = () => {
+    if (pane.rangeInteraction?.chart === chart) pane.rangeInteraction.until = performance.now() + 500;
+  };
+  document.addEventListener('pointerup', end, options);
+  document.addEventListener('pointercancel', end, options);
+  return () => {
+    controller.abort();
+    if (pane.rangeInteraction?.chart === chart) pane.rangeInteraction = null;
+  };
+}
+
 function schedulePaneRangeSync(pane, sourceChart) {
   if (pane.disposed || !pane.syncIndicators || pane.rangeSyncing) return;
   if (pane.replayActive && sourceChart !== pane.chart) return;
+  // Lower-chart layout/data callbacks are not navigation. Only user gestures
+  // may make a lower chart the leader; otherwise the main viewport wins.
+  const interaction = pane.rangeInteraction;
+  if (sourceChart !== pane.chart && !(interaction?.chart === sourceChart && interaction.until > performance.now())) {
+    sourceChart = pane.chart;
+  }
   pane.pendingRangeSyncSource = sourceChart;
   if (pane.rangeSyncFrame !== null) return;
   pane.rangeSyncFrame = requestAnimationFrame(() => {
@@ -6542,12 +6781,22 @@ async function runBacktestDiagnosis(button) {
 }
 
 function renderBacktestOverlays(pane, payload) {
-  clearBacktestOverlaySeries(pane);
-  (payload.overlays || []).forEach((overlay) => {
+  const overlays=payload.overlays||[];
+  const signature=JSON.stringify([pane.requestId,overlays.map(({data,markers,segments,...shape})=>shape)]);
+  const price=pane.chart.priceScale('right').getVisibleRange(),logical=currentVisibleLogicalRange(pane.chart);
+  if(pane.backtestOverlaySignature===signature&&pane.backtestOverlaySeries.length===overlays.length){
+    overlays.forEach((overlay,index)=>pane.backtestOverlaySeries[index].setData(indicatorSeriesData(pane,overlay.data)));
+  }else{
+    clearBacktestOverlaySeries(pane);
+    overlays.forEach((overlay) => {
     const series = addSeries(pane.chart, overlay.type || "line", seriesOptions(overlay));
     series.setData(indicatorSeriesData(pane, overlay.data));
     pane.backtestOverlaySeries.push(series);
-  });
+    });
+    pane.backtestOverlaySignature=signature;
+  }
+  if(validPriceRange(price))restorePriceRange(pane.chart.priceScale('right'),price);
+  if(logical)restoreVisibleLogicalRange(pane.chart,logical);
   pane.drawingTools?.refreshVisibility();
   updateChartMarkers(pane);
 }
@@ -6850,10 +7099,38 @@ async function refreshHeaderSignalStrip() {
 
 function updateTacticVisibility() {
   const signedIn=!!window.ChartAccounts?.canUseTactics();
-  for (const pane of panes) pane.node.classList.toggle('no-tactic',!signedIn || !pane.presetSelect.value || pane.presetSelect.value==='none' || pane.presetSelect.value==='__new_tactic');
+  for (const pane of panes) {
+    pane.node.classList.toggle('no-tactic',!signedIn || !pane.presetSelect.value || pane.presetSelect.value==='none' || pane.presetSelect.value==='__new_tactic');
+    pane.node.querySelector('.tactic-menu-name').textContent=pane.presetSelect.selectedOptions[0]?.textContent || 'No tactic';
+    if(pane.node.querySelector('.tactic-menu').open)renderTacticDescription(pane);
+  }
   const active=panes.find(pane=>pane.node.classList.contains('active-chart')) || panes[0];
   headerSignalStrip.hidden=!signedIn || !active || active.node.classList.contains('no-tactic');
   if (headerSignalStrip.hidden) headerSignalStrip.replaceChildren();
+}
+
+let tacticDescriptionRequest;
+let tacticPublicDescription;
+const tacticDescriptionExports=new Map();
+async function renderTacticDescription(pane) {
+  const host=pane.node.querySelector('.tactic-description');if(!host)return;
+  const selection=pane.presetSelect.value,choice=config.chart_signal_strategies.find(row=>row.id===selection),name=choice?.strategy;
+  host.textContent='Loading tactic details...';
+  try {
+    let publicDetails;
+    if(!window.ChartAccounts?.canManageTactics()){tacticPublicDescription ||= apiGet('/api/tactic-source/RelativeStrengthV2').catch(error=>{tacticPublicDescription=null;throw error;});const source=await tacticPublicDescription;publicDetails={description:source.description,entryDescription:source.entryDescription,exitDescription:source.exitDescription,optimizerGrid:{notes:source.notes||[]},warnings:source.riskLevel?['Risk classification: '+source.riskLevel]:[]};}
+    else if(!backtestStrategyMetadata){tacticDescriptionRequest ||= apiGet('/api/backtest/strategy-metadata').finally(()=>{tacticDescriptionRequest=null;});backtestStrategyMetadata=await tacticDescriptionRequest;}
+    if(pane.presetSelect.value!==selection)return;
+    let details=publicDetails||backtestStrategyMetadata?.strategies?.find(row=>row.name===name);
+    if(!publicDetails&&['RelativeStrengthV2','RelativeStrengthFreshV3','SimpleAtrTrendV2','PullbackReclaimV2','EmaBounceV2','BreakoutRetestV2'].includes(name)){
+      if(!tacticDescriptionExports.has(name))tacticDescriptionExports.set(name,apiGet('/api/tactic-source/'+name).catch(error=>{tacticDescriptionExports.delete(name);throw error;}));
+      try{const exported=await tacticDescriptionExports.get(name);details={...details,entryDescription:exported.entryDescription,exitDescription:exported.exitDescription};}catch{}
+      if(pane.presetSelect.value!==selection)return;
+    }
+    const paragraphs=[details?.entryDescription||details?.description,details?.exitDescription,choice?.source,...(details?.optimizerGrid?.notes||[]),...(details?.warnings||[])].filter(Boolean);
+    host.innerHTML=`<h3>${escapeHtml(choice?.label||pane.presetSelect.selectedOptions[0]?.textContent||'Tactic')}</h3>${[...new Set(paragraphs)].map(text=>`<p>${escapeHtml(text)}</p>`).join('')}${details?.indicatorGroups?.length?`<p><strong>Inputs:</strong> ${details.indicatorGroups.map(group=>escapeHtml(group.label||group.id)).join(', ')}</p>`:''}<p>Timeframe bias is technical context, not a calibrated probability of profit. Research tactics have not been promoted as proven strategies.</p>`;
+    const panel=host.closest('.tactic-panel'),rect=host.closest('.tactic-menu').getBoundingClientRect();panel.style.left=Math.max(8,Math.min(rect.left,innerWidth-panel.offsetWidth-8))+'px';panel.style.top=Math.max(8,Math.min(rect.bottom+5,innerHeight-panel.offsetHeight-8))+'px';
+  }catch{host.textContent=(choice?.source||'Tactic details are temporarily unavailable.')+' Historical results do not guarantee future performance.';}
 }
 
 function renderTimeframeSignalMatrix(payload) {
@@ -13225,7 +13502,8 @@ function freezeLivePriceScale(pane) {
   const scale = pane.chart.priceScale('right'), range = scale.getVisibleRange();
   const view = { range: currentVisibleLogicalRange(pane.chart), requestId: pane.requestId, revision: pane.viewRevision || 0 };
   pane.liveLogicalRange = view;
-  if (range) scale.setVisibleRange(range);
+  if (validPriceRange(range)) {if(scale.options().autoScale)restorePriceRange(scale,range);}
+  else scale.applyOptions({autoScale:true});
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (pane.disposed || pane.requestId !== view.requestId || pane.liveLogicalRange !== view || view.revision !== (pane.viewRevision || 0)) return;
     if (view.range) restoreVisibleLogicalRange(pane.chart, view.range);
@@ -13240,7 +13518,7 @@ function mergeLiveCandle(pane, candle) {
   if (last && candle.time < last.time) return false;
   if (candle.volume === undefined && last?.time === candle.time) candle.volume = last.volume;
   if (!Number.isFinite(candle.volume) || candle.volume < 0) return false;
-  if (!last || candle.time > last.time) pane.candles.push(candle);
+  if (!last || candle.time > last.time) {pane.candles.push(candle);alignStudyTimelines(pane,candle.time);}
   else if (candle.time === last.time) pane.candles[pane.candles.length - 1] = candle;
   return true;
 }
@@ -13322,9 +13600,10 @@ function startYfinancePolling(pane) {
       freezeLivePriceScale(pane);
       const priceRange = pane.autoFitPending ? null : pane.chart.priceScale('right').getVisibleRange();
       const logicalRange = currentVisibleLogicalRange(pane.chart);
+      alignStudyTimelines(pane);
       if (pane.chartStyle && pane.chartStyle !== "candles") updatePresentationSeries(pane);
       else pane.series.setData(pane.candles);
-      if (priceRange) pane.chart.priceScale('right').setVisibleRange(priceRange);
+      if (priceRange) restorePriceRange(pane.chart.priceScale('right'),priceRange);
       if (logicalRange) restoreVisibleLogicalRange(pane.chart, logicalRange);
       updateTicker(pane, pane.candles[pane.candles.length - 1].close);
       await renderIndicators(pane, requestId);
@@ -13362,7 +13641,7 @@ function updateTicker(pane, price) {
   if (pane.sourceSelect.value === watchSource) {
     watchlistQuotes.set(pane.sourceSelect.value+':'+pane.symbolSelect.value, {
       ...(watchlistQuotes.get(pane.sourceSelect.value+':'+pane.symbolSelect.value) || {}),
-      price,
+      ...window.ChartPresentation.refreshPrice(watchlistQuotes.get(pane.sourceSelect.value+':'+pane.symbolSelect.value),price),
       updatedAt: Date.now(),
     });
     renderWatchlist();

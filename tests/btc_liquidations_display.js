@@ -1,0 +1,22 @@
+const assert = require('assert');
+const { liquidation, deadline, Coverage } = require('../scripts/collect_btc_liquidations_display');
+const now = Date.parse('2026-11-15T22:00:00Z');
+const packet = { s: 'BTCUSDT', T: now, S: 'Buy', v: '0.25', p: '80000' };
+const long = liquidation(packet, now);
+assert.strictEqual(long.positionSide, 'long');assert.strictEqual(long.referenceNotionalUSDT, 20000);
+assert.strictEqual(liquidation({ ...packet, S: 'Sell' }, now).positionSide, 'short');
+for (const changes of [{s:'ETHUSDT'},{S:'unknown'},{v:'NaN'},{v:'-1'},{p:'Infinity'},{T:now-120001}]) assert.strictEqual(liquidation({...packet,...changes},now),null);
+const auth={symbol:'BTCUSDT',paperOnly:true,publicDataOnly:true,authorizesTrading:false,authorizesHoldoutEvaluation:false,endsAt:'2026-12-30T23:00:00Z'};
+assert.strictEqual(deadline('2026-11-16T22:00:00Z',auth,now),now+86400000);
+assert.throws(()=>deadline('2026-11-24T22:00:00Z',auth,now));
+assert.throws(()=>deadline('2026-11-16T22:00:00Z',{...auth,endsAt:'invalid'},now));
+assert.throws(()=>deadline('2026-12-31T00:00:00Z',auth,Date.parse('2026-12-30T00:00:00Z')));
+const written=[],c=new Coverage(row=>written.push(row));
+for(let t=now;t<=now+125000;t+=250)c.tick(t,true);
+assert.strictEqual(written[0].complete,false,'Initial collection minute is partial');
+assert.strictEqual(written[1].complete,true,'Every second of uninterrupted minute is covered');
+const missed=[],d=new Coverage(row=>missed.push(row));
+for(let t=now;t<=now+125000;t+=250){if(t===now+75000)d.interrupt(t);d.tick(t,true);}
+assert.strictEqual(missed[1].complete,false);
+const forced=[];const e=new Coverage(row=>forced.push(row));e.tick(now,true);e.flush(now+500,true);assert(!forced[0].complete);
+console.log('Liquidation display: position-side mapping, reference notional, invalid scope, caps and coverage fixtures passed');

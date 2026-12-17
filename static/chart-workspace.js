@@ -6,13 +6,25 @@
   let polling, lastEventTime = Date.now() / 1000;
   async function api(url, options) {
     if (options?.method && options.method !== "GET") {
-      options = { ...options, headers: { ...options.headers, "X-CSRF-Token": root.ChartAccounts?.csrfToken() || "" } };
+      options = { ...options, headers: { ...options.headers, "X-CSRF-Token": root.ChartAccounts?.csrfToken() || root.ChartAlertContext?.csrfToken() || "" } };
     }
     const response = await fetch(url, options), body = await response.json();
-    if (!response.ok) throw new Error(body.error || "Request failed");
+    if (!response.ok) {const error=new Error(body.error || "Request failed");error.status=response.status;throw error;}
     return body;
   }
   const icons = () => root.lucide?.createIcons();
+  const alertViews=new Map();
+  function renderAlertViews(saved,error){
+    for(const [host,getPane] of alertViews){
+      if(!host.isConnected){alertViews.delete(host);continue;}
+      const rows=saved?.alerts||[],active=rows.filter(row=>row.enabled).length;
+      host.innerHTML=`<div class="alert-sidebar-heading"><span>${error?error.status===401?'Sign in to manage alerts.':'Alerts temporarily unavailable.':active+' active / '+rows.length+' saved'}</span><button type="button" data-alert-create title="Create alert" ${error?.status===401?'disabled':''}><i data-lucide="plus"></i>New alert</button></div><div class="alert-sidebar-list">${rows.slice(0,6).map(row=>`<button type="button" data-alert-edit="${escape(row.id)}"><span class="alert-status-dot ${row.enabled?'enabled':''}"></span><span><strong>${escape(row.symbol)} <small>${escape(row.timeframe)}</small></strong><small>${escape(alertName(row))}</small></span><i data-lucide="chevron-right"></i></button>`).join('')||(!error?'<p>No alerts yet.</p>':'')}</div>${(saved?.events||[]).length?'<div class="alert-sidebar-events"><strong>Recent triggers</strong>'+saved.events.slice(-3).reverse().map(row=>'<p>'+escape(row.message)+'<small>'+new Date(row.time*1000).toLocaleString()+'</small></p>').join('')+'</div>':''}`;
+      host.querySelector('[data-alert-create]').onclick=()=>{const pane=getPane();if(pane)openAlert(pane);};
+      host.querySelectorAll('[data-alert-edit]').forEach(button=>button.onclick=()=>{const row=rows.find(row=>row.id===button.dataset.alertEdit),pane=getPane();if(pane&&row)openAlert(pane,row);});
+    }icons();
+  }
+  async function refreshAlerts(){try{renderAlertViews(await api('/api/chart-alerts'));}catch(error){renderAlertViews(null,error);}}
+  function mountAlerts(host,getPane){if(!host)return;alertViews.set(host,getPane);host.textContent='Loading alerts...';refreshAlerts();pollAlerts();}
   function timeframeControls(pane, frames) {
     frames = frames.includes('1s') ? ['1s', ...frames.filter(value => value !== '1s')] : frames;
     const select = pane.timeframeSelect, host = pane.node.querySelector(".timeframe-shortcuts"), menu = pane.node.querySelector(".timeframe-menu");
@@ -123,7 +135,7 @@
       dialog.body.querySelectorAll("[data-edit-alert]").forEach((button) => { button.onclick = () => { const row = saved.alerts.find((item) => item.id === button.dataset.editAlert); dialog.close(); openAlert(pane, row); }; });
       if (dialog.body.querySelector(".alert-new")) dialog.body.querySelector(".alert-new").onclick = () => { dialog.close(); openAlert(pane); };
       dialog.body.querySelectorAll("[data-remove-alert]").forEach((button) => { button.onclick = async () => {
-        try { await api("/api/chart-alerts/" + button.dataset.removeAlert, { method: "DELETE" }); dialog.close(); openAlert(pane); }
+        try { await api("/api/chart-alerts/" + button.dataset.removeAlert, { method: "DELETE" }); refreshAlerts();dialog.close(); openAlert(pane); }
         catch (error) { form.querySelector(".alert-error").textContent = error.message; }
       }; });
       form.onsubmit = async (event) => {
@@ -132,7 +144,7 @@
           await api("/api/chart-alerts" + (editing ? "/" + editing.id : ""), { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...market, conditions: conditions(), once: form.elements.once.checked, enabled: editing ? form.elements.enabled.checked : true,
             match: form.elements.match.value, expiresAt: new Date(form.elements.expires.value).getTime() / 1000, message: form.elements.message.value,
             notifications: { toast: form.elements.toast.checked, sound: form.elements.sound.checked, email: form.elements.email.checked } }) });
-          dialog.close(); toast("Alert " + (editing ? "updated" : "created") + " on " + market.symbol);
+          dialog.close();refreshAlerts(); toast("Alert " + (editing ? "updated" : "created") + " on " + market.symbol);
         } catch (error) { form.querySelector(".alert-error").textContent = error.message; button.disabled = false; }
       };
       icons();
@@ -151,6 +163,7 @@
       pending = true;
       try {
         const saved = await api("/api/chart-alerts");
+        renderAlertViews(saved);
         for (const event of saved.events.filter((row) => row.time > lastEventTime)) {
           if (event.notifications.toast || event.emailStatus === "failed") toast(event.message + (event.emailStatus === "failed" ? " · Email delivery failed" : ""));
           if (event.notifications.sound) {
@@ -163,7 +176,7 @@
     }, 10000);
   }
   function attach(pane, callbacks) {
-    pane.node.querySelector(".alert-button").onclick = () => openAlert(pane);
+    pane.node.querySelector(".alert-button")?.remove();
     const button = pane.node.querySelector(".replay-button");
     let replay, timer, rendering = false;
     const pause = () => {
@@ -219,5 +232,5 @@
     pollAlerts();
     return () => { pause(); replay?.host.remove(); replay = null; };
   }
-  root.ChartWorkspace = { attach, timeframeControls, label };
+  root.ChartWorkspace = { attach, timeframeControls, label, mountAlerts, openAlert };
 })(window);

@@ -22,7 +22,7 @@ class CatalogTests(unittest.TestCase):
                 for item in series:
                     self.assertEqual(len(item["data"]), len(self.rows))
                     # Divergence classes may legitimately have no matching event.
-                    if key not in ("supertrend_kivanc", "zigzag", "zgua"):
+                    if key not in ("supertrend_kivanc", "zigzag", "zgua", "market_structure"):
                         self.assertTrue(any(row["value"] is not None for row in item["data"]))
                     self.assertTrue(all(row["value"] is None or np.isfinite(row["value"]) for row in item["data"]))
                     self.assertEqual(item["indicatorId"], key)
@@ -57,6 +57,7 @@ class CatalogTests(unittest.TestCase):
             if key == "psar": custom = {"start": 0.04}
             if key == "anchoredvwap": custom = {"length": 8}
             if key == "zgua": custom = {"max_events": 1}
+            if key == "market_structure": custom = {"max_events": 1}
             with self.subTest(indicator=key):
                 old = build_indicator_payload(self.rows, [key])
                 new = build_indicator_payload(self.rows, [key], settings={key: custom})

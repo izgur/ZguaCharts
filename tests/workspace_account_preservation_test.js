@@ -1,0 +1,14 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('static/chart-accounts.js','utf8'),map=new Map();
+const localStorage={get length(){return map.size;},key:i=>[...map.keys()][i],getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)};
+const context=vm.createContext({localStorage});
+vm.runInContext('let user={id:42};'+source.slice(source.indexOf('  const baseKeys'),source.indexOf('  function layouts()'))+'\n'+source.match(/function chartSnapshot\(\) \{[^\n]+/)[0],context);
+map.set('account:42:zgua-market-workspace-v1','workspace-document');map.set('account:42:tvk-dashboard-state','old-chart');
+assert.equal(vm.runInContext('capture()["zgua-market-workspace-v1"]',context),'workspace-document');
+assert.equal(vm.runInContext('chartSnapshot()["zgua-market-workspace-v1"]',context),undefined);
+vm.runInContext('restore({"tvk-dashboard-state":"new-chart"})',context);
+assert.equal(map.get('account:42:zgua-market-workspace-v1'),'workspace-document');
+assert.equal(map.get('account:42:tvk-dashboard-state'),'new-chart');
+vm.runInContext('restore({"zgua-market-workspace-v1":"server-workspace"})',context);
+assert.equal(map.get('account:42:zgua-market-workspace-v1'),'server-workspace');
+console.log('Charts account capture preserves Dashboard 2; chart-layout restore does not erase or embed it.');

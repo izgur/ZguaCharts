@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const local=require('../static/chart-local-time');
+const summer=Date.parse('2026-10-15T19:25:00Z')/1000,winter=Date.parse('2026-12-15T19:25:00Z')/1000;
+assert.equal(local.tick(summer,3,'Europe/Ljubljana'),'21:25');
+assert.equal(local.tick(winter,3,'Europe/Ljubljana'),'20:25');
+assert.equal(local.tick(summer,3,'UTC'),'19:25');
+assert(local.crosshair(summer,'Europe/Ljubljana').includes('21:25:00'));
+assert.equal(local.dateFor(summer).getTime(),summer*1000);
+assert.equal(local.tick(null,3),'');
+assert.equal(typeof local.options().timeScale.tickMarkFormatter,'function');
+console.log('Chart local labels, daylight saving and unchanged UTC data timestamps passed.');

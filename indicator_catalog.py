@@ -11,6 +11,7 @@ def study(label, defaults, description, overlay=False):
 
 
 CATALOG = {
+    "market_structure": study("Market Structure & Liquidity", {"internal":0,"swing":1,"equal_levels":1,"sweeps":1,"liquidity":1,"liquidity_length":7,"internal_length":5,"swing_length":20,"equal_length":3,"equal_atr":0.1,"max_events":24}, "Original confirmed structure, equal highs/lows and swing-based liquidity levels; not LuxAlgo or measured resting orders.", True),
     "zgua": study("Zgua Divergences", {"left": 3, "right": 3, "min_bars": 5, "max_bars": 80, "lookback": 3, "price_equal_pct": 0.05, "osc_equal_pct": 1.0, "min_osc_pct": 2.0, "max_events": 80, "regular": 1, "hidden": 1, "exaggerated": 1, "weak": 0, "rsi_enabled": 1, "macd_enabled": 1, "hist_enabled": 1, "wt_enabled": 1, "stoch_enabled": 1, "obv_enabled": 1, "cmf_enabled": 1, "length": 14, "fast": 12, "slow": 26, "signal": 9, "channel": 10, "average": 21, "flow": 20, "draw_lines": 1, "engulfing": 0, "sweep": 0}, "regular/hidden/exaggerated/weak bullish and bearish; seven studies; strict confirmed price pivots, oscillator sampled at those pivots; observation on next bar opening; optional engulfing/sweep context", True),
     "wma": study("Weighted Moving Average", {"length": 20}, "close; linear weights", True),
     "rma": study("Smoothed Moving Average", {"length": 20}, "close; Wilder smoothing; SMA seed", True),
@@ -322,6 +323,9 @@ def zgua_study(df, p):
 
 def calculate(df, key, p):
     """Return named series on the original index; warmup remains NaN, never backfilled."""
+    if key == "market_structure":
+        from chart_structure import structure_study
+        return structure_study(df,p)
     if key in COMMUNITY_CATALOG:
         return calculate_community(df, key, p)
     if key == "zgua":

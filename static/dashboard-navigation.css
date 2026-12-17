@@ -1,0 +1,10 @@
+.app-nav a.personal-dashboard-link,.zgua-site-menu nav a.personal-dashboard-link,.zgua-site-menu #workspace-menu a.personal-dashboard-link{display:flex;align-items:center;gap:9px;margin:2px 0 7px;padding:11px 9px;border:1px solid #42766a;border-radius:6px;background:#203d35;color:#e3fff2;box-shadow:inset 3px 0 #7ed9b1;white-space:normal;transition:background .15s,border-color .15s}
+.personal-dashboard-link>span{flex:1;min-width:0}
+.app-nav a.personal-dashboard-link strong,.zgua-site-menu nav a.personal-dashboard-link strong,.zgua-site-menu #workspace-menu a.personal-dashboard-link strong{display:block;padding:0;color:#e3fff2;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.personal-dashboard-link small{display:none}
+.topbar .brand-menu .app-nav a.personal-dashboard-link,.zgua-site-menu nav a.personal-dashboard-link,.zgua-site-menu #workspace-menu a.personal-dashboard-link{height:auto;min-height:42px;box-sizing:border-box;flex-shrink:0}
+.personal-dashboard-link>svg{width:17px;height:17px;flex-shrink:0;color:#a9edca}
+.personal-dashboard-link>svg:last-child{width:13px;height:13px}
+.app-nav a.personal-dashboard-link:hover,.zgua-site-menu nav a.personal-dashboard-link:hover,.zgua-site-menu #workspace-menu a.personal-dashboard-link:hover{background:#2d5144;border-color:#83d4ae}
+.personal-dashboard-link:focus-visible{outline:2px solid #c2f4d5;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.personal-dashboard-link{transition:none}}

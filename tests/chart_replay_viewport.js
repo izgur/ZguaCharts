@@ -17,6 +17,7 @@ const context = vm.createContext({
   normalizeSeriesData: (data) => data,
   cancelPaneRangeSync() {}, setSeriesMarkers() {}, renderDataDiagnostics() {},
   refreshHeaderSignalStrip() {},
+  restorePriceRange: (scale, range) => scale.setVisibleRange(range),
   renderIndicators: () => new Promise((resolve) => { finish = resolve; }),
 });
 for (const name of ["applyReplaySlice", "indicatorSeriesData", "schedulePaneRangeSync", "syncPaneTimeRangeFromChart"]) load(name, context);

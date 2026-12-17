@@ -1,0 +1,11 @@
+<link rel="stylesheet" href="/static/dashboard-navigation.css?v=20261026-1">
+<link rel="stylesheet" href="/static/sidebar-alerts.css?v=20261026-1">
+<script src="/static/dashboard-navigation.js?v=20261026-1" defer></script>
+<a href="/dashboard" class="personal-dashboard-link"><i data-lucide="house"></i><span><strong data-dashboard-name>Igor's Dashboard</strong><small>Your markets, your workspace</small></span><i data-lucide="arrow-up-right"></i></a>
+<a href="/charts"{% if chart_navigation|default(false) %} data-route="charts"{% endif %}><i data-lucide="chart-candlestick"></i>Charts</a>
+<a href="/btc-context"><i data-lucide="panels-top-left"></i>BTC Context</a>
+<a href="/dashboard?bubbles=1"><i data-lucide="circle-dot"></i>Crypto bubbles</a>
+<a href="/community/market-data"><i data-lucide="database"></i>Data Sources</a>
+<a href="/community/market-data#metrics=price,oi,funding&amp;view=overlay"><i data-lucide="chart-no-axes-combined"></i>Data Explorer</a>
+<a href="/community/library/indicators"><i data-lucide="book-open"></i>Indicators</a>
+<a href="/community/library/patterns"><i data-lucide="shapes"></i>Patterns</a>
